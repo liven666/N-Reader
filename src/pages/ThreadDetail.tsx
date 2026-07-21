@@ -10,6 +10,7 @@ import { cn } from "../lib/utils";
 import { isLoginRequiredError } from "../utils/authErrors";
 import { openInInternalBrowser } from "../utils/internalLinks";
 import { NgaSmileGroupKey, ngaSmileGroups } from "../utils/acEmoticons";
+import ImageViewer from "../components/ImageViewer";
 
 export default function ThreadDetail() {
   const { id } = useParams<{ id: string }>();
@@ -555,29 +556,11 @@ export default function ThreadDetail() {
 
       {/* Fullscreen Image Viewer */}
       {fullscreenImage && (
-        <div 
-          className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center animate-in fade-in duration-200"
-          onClick={() => setFullscreenImage(null)}
-        >
-          <img 
-            src={fullscreenImage} 
-            alt="Fullscreen preview" 
-            className="max-w-full max-h-full object-contain pointer-events-auto cursor-zoom-out"
-            referrerPolicy="no-referrer"
-            onClick={(e) => {
-              // Let click bubble to close, but keep pointer events so user can long-press to save on mobile
-            }}
-          />
-          <button 
-            className="absolute top-4 right-4 p-2 text-white/70 hover:text-white bg-black/50 rounded-full transition-colors"
-            onClick={(e) => {
-              e.stopPropagation();
-              setFullscreenImage(null);
-            }}
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>
+        <ImageViewer
+          src={fullscreenImage}
+          alt="帖子图片"
+          onClose={() => setFullscreenImage(null)}
+        />
       )}
     </div>
   );

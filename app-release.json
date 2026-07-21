@@ -1,7 +1,7 @@
 {
   "name": "N-Reader",
-  "version": "1.0.13",
-  "build": 14,
-  "releasedAt": "2026-07-01",
-  "releaseSummary": "修复帖子翻页与登录态提示"
+  "version": "1.0.14",
+  "build": 15,
+  "releasedAt": "2026-07-21",
+  "releaseSummary": "优化搜索体验并支持帖子图片缩放"
 }

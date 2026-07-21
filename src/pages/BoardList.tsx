@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { MOCK_BOARDS } from "../services/mockData";
 import { getFavorBoards, getCachedFavorBoards, toggleFavorBoard, searchThreads, Board, Thread } from "../services/ngaApi";
 import { ChevronRight, Search, Loader2, Star, MessageSquare, Clock, GripVertical, Edit2, Trash2, Plus } from "lucide-react";
@@ -9,17 +9,81 @@ import { SortableList } from "../components/SortableList";
 import { HotBoardEditModal } from "../components/HotBoardEditModal";
 import { isLoginRequiredError } from "../utils/authErrors";
 
+const SEARCH_HISTORY_KEY = "nreader_search_history";
+const SEARCH_STATE_KEY = "nreader_search_state";
+const MAX_SEARCH_HISTORY = 20;
+
+interface SavedSearchState {
+  query: string;
+  results: Thread[];
+  page: number;
+  hasMore: boolean;
+  error: string;
+  scrollTop: number;
+  updatedAt: number;
+}
+
+function readSearchHistory(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSearchHistory(history: string[]) {
+  localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history));
+}
+
+function getInitialSearchQuery() {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("q")?.trim() || "";
+}
+
+function readSavedSearchState(query: string): SavedSearchState | null {
+  if (!query) return null;
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(SEARCH_STATE_KEY) || "null");
+    if (!parsed || parsed.query !== query || !Array.isArray(parsed.results)) return null;
+    return {
+      query: parsed.query,
+      results: parsed.results,
+      page: Number(parsed.page) || 1,
+      hasMore: Boolean(parsed.hasMore),
+      error: typeof parsed.error === "string" ? parsed.error : "",
+      scrollTop: Number(parsed.scrollTop) || 0,
+      updatedAt: Number(parsed.updatedAt) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function BoardList() {
+  const initialSearchRef = useRef<{ query: string; state: SavedSearchState | null } | null>(null);
+  if (!initialSearchRef.current) {
+    const query = getInitialSearchQuery();
+    initialSearchRef.current = { query, state: readSavedSearchState(query) };
+  }
+
+  const initialSearch = initialSearchRef.current;
+  const [, setUrlSearchParams] = useSearchParams();
   const cached = getCachedFavorBoards();
   const [favorBoards, setFavorBoards] = useState<Board[]>(cached || []);
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState("");
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [isSearching, setIsSearching] = useState(initialSearch.query.length > 0);
+  const [searchQuery, setSearchQuery] = useState(initialSearch.query);
   const [toggling, setToggling] = useState<string | null>(null);
   const [showAllFavs, setShowAllFavs] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<string[]>(readSearchHistory);
   
+  const rootRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const skipInitialSearchRef = useRef(Boolean(initialSearch.state));
+  const restoredScrollTopRef = useRef(initialSearch.state?.scrollTop || 0);
+  const searchRequestSeq = useRef(0);
   
   // Hot boards state
   const [hotBoards, setHotBoards] = useState<Board[]>(() => {
@@ -37,11 +101,67 @@ export default function BoardList() {
   });
   const [isEditingFavorBoards, setIsEditingFavorBoards] = useState(false);
 
-  const [searchThreadsResult, setSearchThreadsResult] = useState<Thread[]>([]);
+  const [searchThreadsResult, setSearchThreadsResult] = useState<Thread[]>(initialSearch.state?.results || []);
   const [isSearchingThreads, setIsSearchingThreads] = useState(false);
-  const [searchThreadError, setSearchThreadError] = useState("");
-  const [searchPage, setSearchPage] = useState(1);
-  const [hasMoreThreads, setHasMoreThreads] = useState(true);
+  const [searchThreadError, setSearchThreadError] = useState(initialSearch.state?.error || "");
+  const [searchPage, setSearchPage] = useState(initialSearch.state?.page || 1);
+  const [hasMoreThreads, setHasMoreThreads] = useState(initialSearch.state?.hasMore ?? true);
+
+  const trimmedSearchQuery = searchQuery.trim();
+  const matchingBoards = trimmedSearchQuery
+    ? Array.from(new Map([...favorBoards, ...hotBoards]
+      .filter(b => b.name.toLowerCase().includes(trimmedSearchQuery.toLowerCase()))
+      .map(b => [b.id, b])).values())
+    : [];
+
+  const getSearchScrollTop = () => rootRef.current?.parentElement?.scrollTop || 0;
+
+  const persistSearchState = (scrollTop = getSearchScrollTop()) => {
+    const query = searchQuery.trim();
+    if (!query) {
+      sessionStorage.removeItem(SEARCH_STATE_KEY);
+      return;
+    }
+
+    sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({
+      query,
+      results: searchThreadsResult,
+      page: searchPage,
+      hasMore: hasMoreThreads,
+      error: searchThreadError,
+      scrollTop,
+      updatedAt: Date.now(),
+    }));
+  };
+
+  const addSearchHistory = (query: string) => {
+    const normalized = query.trim();
+    if (normalized.length < 2) return;
+
+    setSearchHistory((prev) => {
+      const next = [normalized, ...prev.filter((item) => item !== normalized)].slice(0, MAX_SEARCH_HISTORY);
+      writeSearchHistory(next);
+      return next;
+    });
+  };
+
+  const removeSearchHistory = (query: string) => {
+    setSearchHistory((prev) => {
+      const next = prev.filter((item) => item !== query);
+      writeSearchHistory(next);
+      return next;
+    });
+  };
+
+  const clearSearchHistory = () => {
+    setSearchHistory([]);
+    writeSearchHistory([]);
+  };
+
+  const applyHistorySearch = (query: string) => {
+    setIsSearching(true);
+    setSearchQuery(query);
+  };
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -56,7 +176,38 @@ export default function BoardList() {
       observer.observe(bottomRef.current);
     }
     return () => observer.disconnect();
-  }, [isSearchingThreads, hasMoreThreads, searchPage]);
+  }, [isSearchingThreads, hasMoreThreads, searchPage, searchQuery]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const query = searchQuery.trim();
+    if (query) {
+      params.set("q", query);
+    } else {
+      params.delete("q");
+    }
+    setUrlSearchParams(params, { replace: true });
+  }, [searchQuery, setUrlSearchParams]);
+
+  useEffect(() => {
+    if (searchQuery.trim()) {
+      persistSearchState();
+    } else {
+      sessionStorage.removeItem(SEARCH_STATE_KEY);
+    }
+  }, [searchQuery, searchThreadsResult, searchPage, hasMoreThreads, searchThreadError]);
+
+  useEffect(() => {
+    if (!restoredScrollTopRef.current) return;
+    const timer = window.setTimeout(() => {
+      const scrollContainer = rootRef.current?.parentElement;
+      if (scrollContainer) {
+        scrollContainer.scrollTop = restoredScrollTopRef.current;
+        restoredScrollTopRef.current = 0;
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [searchThreadsResult.length]);
 
   const sortFavorBoards = (boards: Board[], order: string[]) => {
     return [...boards].sort((a, b) => {
@@ -92,40 +243,76 @@ export default function BoardList() {
   }, []);
 
   const performThreadSearch = async (query: string, page: number, append = false) => {
-    if (page === 1) setIsSearchingThreads(true);
+    const normalizedQuery = query.trim();
+    if (normalizedQuery.length < 2) return;
+
+    const requestSeq = ++searchRequestSeq.current;
+    setIsSearchingThreads(true);
     setSearchThreadError("");
+    if (page === 1) addSearchHistory(normalizedQuery);
+
     try {
-      const data = await searchThreads(query, page);
+      const data = await searchThreads(normalizedQuery, page);
+      if (requestSeq !== searchRequestSeq.current) return;
       setSearchThreadsResult(prev => append ? [...prev, ...data] : data);
       setHasMoreThreads(data.length > 0);
     } catch (err: any) {
+      if (requestSeq !== searchRequestSeq.current) return;
       setSearchThreadError(err.message);
     } finally {
-      setIsSearchingThreads(false);
+      if (requestSeq === searchRequestSeq.current) {
+        setIsSearchingThreads(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (searchQuery.trim().length > 1) {
-      const timer = setTimeout(() => {
-        setSearchPage(1);
-        performThreadSearch(searchQuery, 1, false);
-      }, 500);
-      return () => clearTimeout(timer);
-    } else {
+    const query = searchQuery.trim();
+    if (skipInitialSearchRef.current) {
+      skipInitialSearchRef.current = false;
+      return;
+    }
+
+    if (query.length > 1) {
       setSearchThreadsResult([]);
       setSearchThreadError("");
       setSearchPage(1);
       setHasMoreThreads(true);
+      setIsSearchingThreads(true);
+
+      const timer = setTimeout(() => {
+        performThreadSearch(query, 1, false);
+      }, 500);
+      return () => clearTimeout(timer);
+    } else {
+      searchRequestSeq.current += 1;
+      setSearchThreadsResult([]);
+      setSearchThreadError("");
+      setSearchPage(1);
+      setHasMoreThreads(true);
+      setIsSearchingThreads(false);
     }
   }, [searchQuery]);
 
   const loadMoreThreads = () => {
-    if (!isSearchingThreads && hasMoreThreads) {
+    const query = searchQuery.trim();
+    if (!isSearchingThreads && hasMoreThreads && query.length > 1) {
       const nextPage = searchPage + 1;
       setSearchPage(nextPage);
-      performThreadSearch(searchQuery, nextPage, true);
+      performThreadSearch(query, nextPage, true);
     }
+  };
+
+  const resetSearch = () => {
+    searchRequestSeq.current += 1;
+    setIsSearching(false);
+    setSearchQuery("");
+    setSearchThreadsResult([]);
+    setSearchThreadError("");
+    setSearchPage(1);
+    setHasMoreThreads(true);
+    setIsSearchingThreads(false);
+    sessionStorage.removeItem(SEARCH_STATE_KEY);
   };
 
   const handleToggleFavor = async (e: React.MouseEvent, boardId: string, isFavorited: boolean) => {
@@ -186,7 +373,7 @@ export default function BoardList() {
             <input
               type="text"
               autoFocus
-              placeholder="搜索板块..."
+              placeholder="搜索板块或帖子..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="flex-1 bg-transparent border-none outline-none text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400"
@@ -197,8 +384,11 @@ export default function BoardList() {
         )}
         <button 
           onClick={() => {
-            setIsSearching(!isSearching);
-            if (isSearching) setSearchQuery("");
+            if (isSearching) {
+              resetSearch();
+            } else {
+              setIsSearching(true);
+            }
           }}
           className="p-2 rounded-full bg-[#FDF4D4] dark:bg-zinc-800 text-gray-600 dark:text-gray-300 hover:bg-[#F0E6D2] dark:hover:bg-zinc-700 transition-colors"
         >
@@ -206,17 +396,56 @@ export default function BoardList() {
         </button>
       </header>
 
-      <div className="p-4 space-y-6">
-        {searchQuery.trim() !== "" ? (
+      <div ref={rootRef} className="p-4 space-y-6">
+        {isSearching && trimmedSearchQuery === "" ? (
+          <section>
+            <div className="flex items-center justify-between px-1 mb-3">
+              <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                搜索历史
+              </h2>
+              {searchHistory.length > 0 && (
+                <button
+                  onClick={clearSearchHistory}
+                  className="text-xs text-amber-600 dark:text-amber-400 font-medium"
+                >
+                  清空
+                </button>
+              )}
+            </div>
+            <div className="bg-[#FFFDF5] dark:bg-zinc-900 rounded-xl border border-gray-100 dark:border-zinc-800 overflow-hidden divide-y divide-gray-100 dark:divide-zinc-800">
+              {searchHistory.length > 0 ? (
+                searchHistory.map((item) => (
+                  <div key={item} className="flex items-center">
+                    <button
+                      onClick={() => applyHistorySearch(item)}
+                      className="flex-1 min-w-0 flex items-center p-4 text-left hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/50 transition-colors"
+                    >
+                      <Clock className="w-4 h-4 text-gray-400 mr-3 shrink-0" />
+                      <span className="text-sm text-gray-800 dark:text-gray-100 truncate">{item}</span>
+                    </button>
+                    <button
+                      onClick={() => removeSearchHistory(item)}
+                      className="p-4 text-gray-400 hover:text-red-500 transition-colors"
+                      aria-label={`删除搜索记录 ${item}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="p-8 text-center text-gray-500 dark:text-gray-400 text-sm">
+                  暂无搜索记录
+                </div>
+              )}
+            </div>
+          </section>
+        ) : trimmedSearchQuery !== "" ? (
           <section>
             <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3 px-1">
               搜索结果
             </h2>
             <div className="bg-[#FFFDF5] dark:bg-zinc-900 rounded-xl border border-gray-100 dark:border-zinc-800 overflow-hidden divide-y divide-gray-100 dark:divide-zinc-800">
-              {Array.from(new Map([...favorBoards, ...hotBoards]
-                .filter(b => b.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                .map(b => [b.id, b])).values())
-                .map((board) => (
+              {matchingBoards.map((board) => (
                 <Link
                   key={`search-${board.id}`}
                   to={`/board/${board.id}`}
@@ -241,9 +470,7 @@ export default function BoardList() {
                   <ChevronRight className="w-5 h-5 text-gray-400" />
                 </Link>
               ))}
-              {Array.from(new Map([...favorBoards, ...hotBoards]
-                .filter(b => b.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                .map(b => [b.id, b])).values()).length === 0 && (
+              {matchingBoards.length === 0 && (
                 <div className="p-8 text-center text-gray-500 dark:text-gray-400 text-sm">
                   没有找到相关板块
                 </div>
@@ -254,7 +481,7 @@ export default function BoardList() {
               帖子搜索结果
             </h2>
             <div className="bg-[#FFFDF5] dark:bg-zinc-900 rounded-xl border border-gray-100 dark:border-zinc-800 overflow-hidden divide-y divide-gray-100 dark:divide-zinc-800">
-              {isSearchingThreads ? (
+              {isSearchingThreads && searchThreadsResult.length === 0 ? (
                 <div className="flex justify-center p-8">
                   <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
                 </div>
@@ -268,6 +495,7 @@ export default function BoardList() {
                     <Link
                       key={`thread-${thread.id}`}
                       to={`/thread/${thread.id}`}
+                      onClick={() => persistSearchState()}
                       className="block p-4 hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/80 transition-colors active:bg-[#FDF4D4] dark:active:bg-zinc-800"
                     >
                       <div className="flex items-start gap-3">
@@ -293,13 +521,13 @@ export default function BoardList() {
                     </Link>
                   ))}
                   <div ref={bottomRef} className="h-4" />
-                  {isSearchingThreads && (
+                  {isSearchingThreads && searchThreadsResult.length > 0 && (
                     <div className="flex justify-center p-4">
                       <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
                     </div>
                   )}
                 </>
-              ) : searchQuery.trim().length > 1 ? (
+              ) : trimmedSearchQuery.length > 1 ? (
                 <div className="p-8 text-center text-gray-500 dark:text-gray-400 text-sm">
                   没有找到相关帖子
                 </div>

@@ -176,7 +176,21 @@ function parseInline(text: string, onImageClick?: (url: string) => void): React.
       imgSrc = `https://img.nga.178.com/attachments/${imgSrc.substring(2)}`;
     }
     return (
-      <img key={`img-${i}`} src={imgSrc} alt="user uploaded" className="max-w-full rounded-md object-cover shadow-sm my-2 block cursor-pointer" referrerPolicy="no-referrer" loading="lazy" onClick={() => onImageClick && onImageClick(imgSrc)} />
+      <button
+        key={`img-${i}`}
+        type="button"
+        aria-label="查看大图"
+        className="my-2 block max-w-full cursor-zoom-in overflow-hidden rounded-md bg-transparent p-0 text-left shadow-sm"
+        onClick={() => onImageClick?.(imgSrc)}
+      >
+        <img
+          src={imgSrc}
+          alt="帖子图片"
+          className="block max-w-full object-contain"
+          referrerPolicy="no-referrer"
+          loading="lazy"
+        />
+      </button>
     );
   });
 
