@@ -59,15 +59,18 @@ export function getAppRouteForNgaUrl(rawUrl: string) {
   return null;
 }
 
-export async function openInInternalBrowser(rawUrl: string) {
+export type InternalBrowserOpenResult = "native" | "web" | "invalid";
+
+export async function openInInternalBrowser(rawUrl: string): Promise<InternalBrowserOpenResult> {
   const url = toHttpUrl(rawUrl);
-  if (!url) return;
+  if (!url) return "invalid";
 
   if (Capacitor.isNativePlatform()) {
     const credentials = readNgaCredentials();
     await InternalBrowser.open({ url: url.toString(), uid: credentials.uid, cid: credentials.cid });
-    return;
+    return "native";
   }
 
   window.location.assign(url.toString());
+  return "web";
 }

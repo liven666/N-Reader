@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ChevronRight, ChevronDown, Dices } from 'lucide-react';
+import NgaImage from '../components/NgaImage';
 import { resolveNgaSmileUrl } from './acEmoticons';
+import { normalizeNgaImageUrl } from './ngaImage';
 
 export function Collapse({ title, children }: { title: string, children: React.ReactNode, key?: React.Key }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -152,7 +154,7 @@ function parseInline(text: string, onImageClick?: (url: string) => void): React.
     if (url) {
       const label = `[s:${group}:${name}]`;
       return (
-        <img
+        <NgaImage
           key={`smile-${i}`}
           src={url}
           alt={label}
@@ -171,10 +173,7 @@ function parseInline(text: string, onImageClick?: (url: string) => void): React.
 
   // Images
   processed = processTag(processed, /\[img(?:=[^\]]*)?\](.*?)\[\/img\]/g, (match, i) => {
-    let imgSrc = match;
-    if (imgSrc.startsWith('./')) {
-      imgSrc = `https://img.nga.178.com/attachments/${imgSrc.substring(2)}`;
-    }
+    const imgSrc = normalizeNgaImageUrl(match);
     return (
       <button
         key={`img-${i}`}
@@ -183,7 +182,7 @@ function parseInline(text: string, onImageClick?: (url: string) => void): React.
         className="my-2 block max-w-full cursor-zoom-in overflow-hidden rounded-md bg-transparent p-0 text-left shadow-sm"
         onClick={() => onImageClick?.(imgSrc)}
       >
-        <img
+        <NgaImage
           src={imgSrc}
           alt="帖子图片"
           className="block max-w-full object-contain"

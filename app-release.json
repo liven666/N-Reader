@@ -1,7 +1,7 @@
 {
   "name": "N-Reader",
-  "version": "1.0.14",
-  "build": 15,
-  "releasedAt": "2026-07-21",
-  "releaseSummary": "优化搜索体验并支持帖子图片缩放"
+  "version": "1.0.15",
+  "build": 16,
+  "releasedAt": "2026-08-10",
+  "releaseSummary": "修复帖子加载回退并兼容 NGA 新图片域名"
 }

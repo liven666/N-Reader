@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import NgaImage from "./NgaImage";
 
 interface ImageViewerProps {
   src: string;
@@ -288,7 +289,7 @@ export default function ImageViewer({ src, alt = "Image preview", onClose }: Ima
       {loadFailed ? (
         <div className="px-6 text-center text-sm text-white/70">图片加载失败</div>
       ) : (
-        <img
+        <NgaImage
           ref={imageRef}
           src={src}
           alt={alt}

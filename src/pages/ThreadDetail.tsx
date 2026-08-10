@@ -11,6 +11,7 @@ import { isLoginRequiredError } from "../utils/authErrors";
 import { openInInternalBrowser } from "../utils/internalLinks";
 import { NgaSmileGroupKey, ngaSmileGroups } from "../utils/acEmoticons";
 import ImageViewer from "../components/ImageViewer";
+import NgaImage from "../components/NgaImage";
 
 export default function ThreadDetail() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +46,46 @@ export default function ThreadDetail() {
 
   // Image Viewer
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
+  const autoFallbackKeyRef = useRef<string | null>(null);
+
+  const getOriginalThreadUrl = (pageToOpen = initialPage) => {
+    const params = new URLSearchParams({ tid: id || "" });
+    if (pageToOpen > 1) params.set("page", String(pageToOpen));
+    if (targetPid) params.set("pid", targetPid);
+    return `https://bbs.nga.cn/read.php?${params.toString()}`;
+  };
+
+  const openOriginalThread = (pageToOpen = initialPage) =>
+    openInInternalBrowser(getOriginalThreadUrl(pageToOpen));
+
+  const leaveFailedThread = () => {
+    const historyIndex = Number(window.history.state?.idx || 0);
+    if (historyIndex > 0) {
+      navigate(-1);
+    } else {
+      navigate("/", { replace: true });
+    }
+  };
+
+  const openOriginalAfterFailure = async (message: string, pageToOpen: number) => {
+    const fallbackKey = `${id}:${pageToOpen}:${targetPid || ""}`;
+    if (autoFallbackKeyRef.current === fallbackKey) return;
+
+    autoFallbackKeyRef.current = fallbackKey;
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await openOriginalThread(pageToOpen);
+      if (result === "invalid") throw new Error("原帖链接无效");
+      if (result === "native") leaveFailedThread();
+    } catch (openError: any) {
+      console.error("Open original thread after API failure:", { message, openError });
+      autoFallbackKeyRef.current = null;
+      setError(`内置浏览器打开失败: ${openError?.message || "未知错误"}`);
+      setLoading(false);
+    }
+  };
 
   const hasMorePosts = (items: Post[], totalReplies: number) => {
     if (items.length === 0) return false;
@@ -55,6 +96,7 @@ export default function ThreadDetail() {
 
   useEffect(() => {
     if (id) {
+      autoFallbackKeyRef.current = null;
       // Check local storage for initial state, but we should ideally fetch from NGA
       const saved = JSON.parse(localStorage.getItem('nreader_saved_threads') || '[]');
       setIsSaved(saved.some((t: any) => t.id === id));
@@ -90,10 +132,9 @@ export default function ThreadDetail() {
       
       if (!useGuest) {
         // Try guest mode if authenticated fetch fails; public threads should still be readable.
-        fetchPosts(true, pageToLoad);
+        await fetchPosts(true, pageToLoad);
       } else {
-        setError(err.message || "未知错误");
-        setLoading(false);
+        await openOriginalAfterFailure(err.message || "未知错误", pageToLoad);
       }
     }
   };
@@ -252,11 +293,6 @@ export default function ThreadDetail() {
     }
   };
 
-  const openOriginalThread = () => {
-    if (!id) return;
-    void openInInternalBrowser(`https://bbs.nga.cn/read.php?tid=${id}`);
-  };
-
   // Dynamic typography classes based on settings
   const textClasses = cn(
     "text-gray-800 dark:text-gray-200 break-words",
@@ -314,7 +350,7 @@ export default function ThreadDetail() {
                 </button>
                 <button 
                   type="button"
-                  onClick={openOriginalThread}
+                  onClick={() => void openOriginalThread(initialPage)}
                   className="px-6 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-full text-sm font-medium transition-colors"
                 >
                   内置浏览器打开
@@ -323,14 +359,17 @@ export default function ThreadDetail() {
             ) : (
               <div className="flex gap-2">
                 <button 
-                  onClick={() => fetchPosts(false, initialPage)}
+                  onClick={() => {
+                    autoFallbackKeyRef.current = null;
+                    void fetchPosts(false, initialPage);
+                  }}
                   className="px-6 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-full text-sm font-medium transition-colors"
                 >
                   重试
                 </button>
                 <button 
                   type="button"
-                  onClick={openOriginalThread}
+                  onClick={() => void openOriginalThread(initialPage)}
                   className="px-6 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-full text-sm font-medium transition-colors"
                 >
                   内置浏览器打开
@@ -362,7 +401,7 @@ export default function ThreadDetail() {
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       {post.avatar ? (
-                        <img src={post.avatar} alt="avatar" className="w-8 h-8 rounded-full object-cover bg-[#FDF4D4] dark:bg-zinc-800" referrerPolicy="no-referrer" />
+                        <NgaImage src={post.avatar} alt="avatar" className="w-8 h-8 rounded-full object-cover bg-[#FDF4D4] dark:bg-zinc-800" referrerPolicy="no-referrer" />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center text-amber-600 dark:text-amber-400 font-bold text-sm">
                           {(post.author || "未知").toString().charAt(0)}
@@ -538,7 +577,7 @@ export default function ThreadDetail() {
                         onClick={() => insertSmile(smile.code)}
                         className="aspect-square rounded-lg bg-[#FFFDF5] dark:bg-zinc-900 border border-transparent hover:border-amber-200 dark:hover:border-amber-800 active:scale-95 transition-all flex items-center justify-center"
                       >
-                        <img
+                        <NgaImage
                           src={smile.url}
                           alt={smile.name}
                           className="w-7 h-7 object-contain"

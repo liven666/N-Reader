@@ -1,5 +1,6 @@
 import { canUseNativeNgaTransport, fetchNgaNative } from "./ngaNative";
 import { readNgaCredentials } from "./ngaCredentials";
+import { normalizeNgaImageUrl } from "../utils/ngaImage";
 
 export interface Thread {
   id: string;
@@ -188,9 +189,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
       avatar = avatar[0] || avatar.url || undefined;
     }
     
-    if (typeof avatar === 'string' && avatar.startsWith('./')) {
-      avatar = `https://img.nga.178.com/attachments/${avatar.substring(2)}`;
-    }
+    if (typeof avatar === 'string') avatar = normalizeNgaImageUrl(avatar) || undefined;
     posts.push({
       id: p.pid?.toString(),
       threadId: p.tid?.toString(),

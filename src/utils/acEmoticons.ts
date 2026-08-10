@@ -1,4 +1,4 @@
-const NGA_SMILE_BASE_URL = "https://img4.nga.178.com/ngabbs/post/smile/";
+import { NGA_SMILE_BASE_URL } from "./ngaImage";
 
 const defaultSmiles: Record<string, string> = {
   "1": "smile.gif",
