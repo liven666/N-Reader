@@ -40,6 +40,12 @@ test('regular threads remain links without a disclosure button', () => {
   assert.doesNotMatch(html, /<button|role="region"/);
 });
 
+test('cached thread titles decode entities at render time', () => {
+  const html = renderEntry({ ...child, title: 'News &#39;title&#39; &amp;quot;update&amp;quot;' });
+  assert.match(html, /News &#x27;title&#x27; &quot;update&quot;/);
+  assert.doesNotMatch(html, /&amp;(?:#39|amp|quot);/);
+});
+
 test('the disclosure button is separate from the subboard navigation link', () => {
   const html = renderEntry(shortcut, [child]);
   assert.match(html, /aria-label="收起提问求助"[^>]*aria-expanded="true"/);

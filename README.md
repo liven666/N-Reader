@@ -9,9 +9,9 @@ N-Reader 是一个面向移动端体验重构的 NGA 阅读器，目标是把常
 
 ## 下载
 
-当前版本：**v1.0.18 · Build 19**。
+当前版本：**v1.0.19 · Build 20**。
 
-- [下载 Android APK](https://github.com/liven666/N-Reader/releases/download/v1.0.18/N-Reader-v1.0.18-build19-debug.apk)
+- [下载 Android APK](https://github.com/liven666/N-Reader/releases/download/v1.0.19/N-Reader-v1.0.19-build20-debug.apk)
 - [版本更新记录](https://github.com/liven666/N-Reader/releases)
 
 支持 Android 7.0 及以上。当前安装包沿用既有调试签名，可覆盖升级此前同签名的安装版；无需卸载或清除本地凭证。
@@ -26,6 +26,7 @@ N-Reader 是一个面向移动端体验重构的 NGA 阅读器，目标是把常
 - 搜索历史保存与删除、搜索结果返回恢复、帖子图片放大查看。
 - 关注、消息、签到、回复等常用论坛操作。
 - NGA BBCode 与 AC 娘表情解析展示，回复时可插入常用表情。
+- 正文和帖子标题中的转义字符自动还原，兼容多重转义与特殊字体项目符号。
 - App 内部浏览器打开 NGA 链接，减少跳出外部浏览器的打断。
 - Android 状态栏与导航栏安全区域适配，统一页面滚动容器。
 

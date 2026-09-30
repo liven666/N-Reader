@@ -6,6 +6,7 @@ import { zhCN } from "date-fns/locale";
 import { getFavorThreads, getCachedFavorThreads, Thread } from "../services/ngaApi";
 import { isLoginRequiredError } from "../utils/authErrors";
 import { useSettings, titleFontClasses } from "../contexts/SettingsContext";
+import { decodeNgaText } from "../utils/ngaText";
 
 export default function Following() {
   const { titleFontSize } = useSettings();
@@ -69,7 +70,7 @@ export default function Following() {
                 className="block p-4 hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/50 transition-colors active:bg-[#FDF4D4] dark:active:bg-zinc-800"
               >
                 <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 line-clamp-3 break-words`}>
-                  {thread.title}
+                  {decodeNgaText(thread.title)}
                 </h2>
                 <div className="flex items-center text-xs text-gray-500 dark:text-gray-400 space-x-3">
                   <span className="font-medium text-gray-600 dark:text-gray-300">{thread.author}</span>

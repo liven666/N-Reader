@@ -12,6 +12,7 @@ import { openInInternalBrowser } from "../utils/internalLinks";
 import { NgaSmileGroupKey, ngaSmileGroups } from "../utils/acEmoticons";
 import ImageViewer from "../components/ImageViewer";
 import NgaImage from "../components/NgaImage";
+import { decodeNgaText } from "../utils/ngaText";
 
 export default function ThreadDetail() {
   const { id } = useParams<{ id: string }>();
@@ -148,7 +149,7 @@ function ThreadReader({ id }: { id?: string; key?: string }) {
         throw new Error("该帖子暂无内容或已被删除");
       }
       setPosts(data.posts);
-      setThreadTitle(data.threadTitle || "无标题");
+      setThreadTitle(decodeNgaText(data.threadTitle) || "无标题");
       setReplyCount(data.replyCount || 0);
       if (data.authorId) setOriginalAuthorId(data.authorId);
       setPage(pageToLoad);

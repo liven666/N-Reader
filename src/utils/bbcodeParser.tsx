@@ -3,6 +3,7 @@ import { ChevronRight, ChevronDown, Dices } from 'lucide-react';
 import NgaImage from '../components/NgaImage';
 import { resolveNgaSmileUrl } from './acEmoticons';
 import { normalizeNgaImageUrl } from './ngaImage';
+import { decodeNgaText } from './ngaText';
 
 export function Collapse({ title, children }: { title: string, children: React.ReactNode, key?: React.Key }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -12,7 +13,7 @@ export function Collapse({ title, children }: { title: string, children: React.R
         onClick={() => setIsOpen(!isOpen)} 
         className="w-full flex items-center justify-between p-3 bg-[#FFF9E6] dark:bg-zinc-800/80 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-[#FDF4D4] dark:hover:bg-zinc-700 transition-colors"
       >
-        <span className="truncate pr-4">{title || '点击展开隐藏内容'}</span>
+        <span className="truncate pr-4">{decodeNgaText(title) || '点击展开隐藏内容'}</span>
         {isOpen ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
       </button>
       {isOpen && (
@@ -28,7 +29,7 @@ export function DiceRoll({ content }: { content: string, key?: React.Key }) {
   return (
     <span className="inline-flex items-center gap-1.5 px-2 py-1 bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 rounded text-xs font-mono border border-amber-200 dark:border-amber-800/50 mx-1">
       <Dices className="w-3.5 h-3.5" />
-      {content}
+      {decodeNgaText(content)}
     </span>
   );
 }
@@ -109,6 +110,7 @@ export function parseBBCode(text: string, onImageClick?: (url: string) => void):
 }
 
 function parseInline(text: string, onImageClick?: (url: string) => void): React.ReactNode {
+  text = decodeNgaText(text);
   let processed: React.ReactNode[] = [text];
 
   // Bold

@@ -10,6 +10,7 @@ import { HotBoardEditModal } from "../components/HotBoardEditModal";
 import { isLoginRequiredError } from "../utils/authErrors";
 import BoardIcon from "../components/BoardIcon";
 import { useSettings, titleFontClasses } from "../contexts/SettingsContext";
+import { decodeNgaText } from "../utils/ngaText";
 
 const SEARCH_HISTORY_KEY = "nreader_search_history";
 const SEARCH_STATE_KEY = "nreader_search_state";
@@ -499,7 +500,7 @@ export default function BoardList() {
                       <div className="flex items-start gap-3">
                         <div className="flex-1 min-w-0">
                           <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 flex items-start gap-2`}>
-                            <span className="line-clamp-3 break-words">{thread.title}</span>
+                            <span className="line-clamp-3 break-words">{decodeNgaText(thread.title)}</span>
                           </h2>
                           <div className="flex items-center text-xs text-gray-500 dark:text-gray-400 space-x-3">
                             <span className="flex items-center font-medium text-gray-600 dark:text-gray-300">
