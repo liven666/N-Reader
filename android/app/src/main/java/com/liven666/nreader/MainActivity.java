@@ -1,13 +1,16 @@
 package com.liven666.nreader;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.view.View;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.BridgeActivity;
@@ -25,8 +28,23 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NgaHttpPlugin.class);
         registerPlugin(InternalBrowserPlugin.class);
         super.onCreate(savedInstanceState);
+        configureSystemInsets();
         configureInternalBrowsing();
         getOnBackPressedDispatcher().addCallback(this, backCallback);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        configureSystemInsets();
+    }
+
+    private void configureSystemInsets() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        View content = (View) getBridge().getWebView().getParent();
+        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+        SystemBarInsets.install(getWindow(), content, ContextCompat.getColor(this, R.color.reader_surface), dark);
     }
 
     private void handleBackNavigation() {
@@ -43,6 +61,8 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() == null || getBridge().getWebView() == null) return;
 
         WebView webView = getBridge().getWebView();
+        // Edge stretch must not pull the fixed app chrome along with the content.
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.getSettings().setSupportMultipleWindows(true);
         webView.getSettings().setJavaScriptCanOpenWindowsAutomatically(true);
 

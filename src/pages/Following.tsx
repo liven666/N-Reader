@@ -5,8 +5,10 @@ import { formatDistanceToNow } from "date-fns";
 import { zhCN } from "date-fns/locale";
 import { getFavorThreads, getCachedFavorThreads, Thread } from "../services/ngaApi";
 import { isLoginRequiredError } from "../utils/authErrors";
+import { useSettings, titleFontClasses } from "../contexts/SettingsContext";
 
 export default function Following() {
+  const { titleFontSize } = useSettings();
   const cached = getCachedFavorThreads();
   const [savedThreads, setSavedThreads] = useState<Thread[]>(cached || []);
   const [loading, setLoading] = useState(!cached);
@@ -35,12 +37,12 @@ export default function Following() {
   }, []);
 
   return (
-    <div className="flex flex-col h-full bg-[#FFF9E6] dark:bg-zinc-950">
-      <header className="sticky top-0 z-10 bg-[#FFFDF5]/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-4 py-3">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[#FFF9E6] dark:bg-zinc-950">
+      <header className="shrink-0 sticky top-0 z-10 bg-[#FFFDF5]/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-4 py-3">
         <h1 className="text-xl font-bold tracking-tight">关注与收藏</h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="reader-scroll p-4">
         <div className="flex items-center gap-2 mb-4 text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
           <Bookmark className="w-4 h-4" />
           <span>收藏的帖子 ({savedThreads.length})</span>
@@ -66,7 +68,7 @@ export default function Following() {
                 to={`/thread/${thread.id}`}
                 className="block p-4 hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/50 transition-colors active:bg-[#FDF4D4] dark:active:bg-zinc-800"
               >
-                <h2 className="text-base font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 line-clamp-2">
+                <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 line-clamp-3 break-words`}>
                   {thread.title}
                 </h2>
                 <div className="flex items-center text-xs text-gray-500 dark:text-gray-400 space-x-3">

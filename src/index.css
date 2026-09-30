@@ -5,6 +5,16 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  overflow: hidden;
+  overscroll-behavior-y: none;
+}
+
+/* Each page owns one scroller; the app shell and system bars stay still. */
+.reader-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: none;
 }
 
 @supports (padding: max(0px)) {

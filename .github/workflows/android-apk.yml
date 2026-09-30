@@ -34,6 +34,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Validate app
+        run: |
+          pnpm run lint
+          pnpm test
+
       - name: Sync Android project
         run: pnpm run mobile:sync
 
@@ -48,4 +53,3 @@ jobs:
         with:
           name: n-reader-apk
           path: android/app/build/outputs/apk/debug/*.apk
-

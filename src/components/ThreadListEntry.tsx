@@ -1,0 +1,74 @@
+import React, { useId } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronDown, ChevronRight, Clock, MessageSquare, Pin } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { zhCN } from 'date-fns/locale';
+import type { Thread } from '../services/ngaApi';
+import { titleFontClasses, useSettings } from '../contexts/SettingsContext';
+
+export interface SubBoardExpansion {
+  boardId: string;
+  expanded: boolean;
+}
+
+export type SubBoardExpansions = Record<string, SubBoardExpansion>;
+
+interface EntryProps {
+  key?: string;
+  thread: Thread;
+  groupedThreads?: Thread[];
+  expanded?: boolean;
+  onToggle?: () => void;
+  onNavigate: () => void;
+}
+
+export default function ThreadListEntry({ thread, groupedThreads, expanded = true, onToggle, onNavigate }: EntryProps) {
+  const { titleFontSize } = useSettings();
+  const panelId = useId();
+  const boardId = thread.targetBoardId;
+  const canExpand = !!boardId && groupedThreads !== undefined;
+  const rowId = `thread-${thread.id}`;
+
+  const summary = <>
+    <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 break-words`}>
+      {thread.isSticky && <Pin aria-label="置顶" className="w-3.5 h-3.5 inline-block text-red-600 mr-1 align-baseline" />}
+      {thread.title}
+    </h2>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+      <span className="break-all">{thread.author}</span>
+      <span className="inline-flex items-center gap-1"><Clock size={14} />{formatDistanceToNow(new Date(thread.createdAt), { addSuffix: true, locale: zhCN })}</span>
+      <span className="inline-flex items-center gap-1 ml-auto"><MessageSquare size={14} />{thread.replyCount}</span>
+    </div>
+  </>;
+  const linkClasses = 'block p-4 bg-[#FFFDF5] dark:bg-zinc-900 active:bg-[#FDF4D4] dark:active:bg-zinc-800';
+  const target = boardId ? `/board/${boardId}` : `/thread/${thread.id}`;
+
+  if (!canExpand) return <Link id={rowId} data-board-id={thread.boardId} to={target} onClick={onNavigate} className={linkClasses}>{summary}</Link>;
+
+  return <div id={rowId} data-board-id={thread.boardId} data-target-board-id={boardId} className="bg-[#FFFDF5] dark:bg-zinc-900">
+    <div className="flex items-start pl-1">
+      <button
+        type="button"
+        aria-label={`${expanded ? '收起' : '展开'}${thread.title}`}
+        title={`${expanded ? '收起' : '展开'}${thread.title}`}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="mt-1.5 w-11 h-11 shrink-0 flex items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-[#FDF4D4] dark:hover:bg-zinc-800"
+      >
+        {expanded ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
+      </button>
+      <Link to={target} onClick={onNavigate} className={`${linkClasses} flex-1 min-w-0 pl-0`}>{summary}</Link>
+    </div>
+    <div id={panelId} role="region" aria-label={`${thread.title}帖子列表`} hidden={!expanded} className="ml-5 border-l-2 border-amber-200 dark:border-zinc-700">
+      <div className="divide-y divide-gray-100 dark:divide-zinc-800/50">
+        {groupedThreads.map(child => <ThreadListEntry
+          key={`${child.id}:${child.targetBoardId || ''}`}
+          thread={child}
+          onNavigate={onNavigate}
+        />)}
+      </div>
+      {groupedThreads.length === 0 && <p className="p-4 text-sm text-gray-500">暂无帖子</p>}
+    </div>
+  </div>;
+}

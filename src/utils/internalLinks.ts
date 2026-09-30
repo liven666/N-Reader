@@ -51,6 +51,11 @@ export function getAppRouteForNgaUrl(rawUrl: string) {
     return `/thread/${threadId}${params.toString() ? `?${params.toString()}` : ""}`;
   }
 
+  const collectionId = url.searchParams.get("stid");
+  if (collectionId && url.pathname.endsWith("/thread.php")) {
+    return `/board/t${collectionId}`;
+  }
+
   const boardId = url.searchParams.get("fid");
   if (boardId && url.pathname.endsWith("/thread.php")) {
     return `/board/${boardId}`;

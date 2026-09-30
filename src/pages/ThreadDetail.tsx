@@ -4,7 +4,7 @@ import { checkIn, getPostsByThread, toggleFavorThread, votePost, replyPost, Post
 import { ArrowLeft, ThumbsUp, ThumbsDown, MessageSquareReply, Share2, Bookmark, BookmarkCheck, Loader2, X, Send, Smile } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { zhCN } from "date-fns/locale";
-import { parseBBCode } from "../utils/bbcodeParser";
+import PostContent from "../components/PostContent";
 import { useSettings } from "../contexts/SettingsContext";
 import { cn } from "../lib/utils";
 import { isLoginRequiredError } from "../utils/authErrors";
@@ -15,6 +15,10 @@ import NgaImage from "../components/NgaImage";
 
 export default function ThreadDetail() {
   const { id } = useParams<{ id: string }>();
+  return <ThreadReader key={id} id={id} />;
+}
+
+function ThreadReader({ id }: { id?: string; key?: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { fontSize, lineHeight } = useSettings();
@@ -26,6 +30,12 @@ export default function ThreadDetail() {
   const [replyCount, setReplyCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [originalAuthorId, setOriginalAuthorId] = useState('');
+  const [onlyAuthor, setOnlyAuthor] = useState(false);
+  const canFilterAuthor = /^[1-9]\d*$/.test(originalAuthorId);
+  const requestSeq = useRef(0);
+  const moreInFlight = useRef(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
   
   const [isSaved, setIsSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -47,11 +57,16 @@ export default function ThreadDetail() {
   // Image Viewer
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
   const autoFallbackKeyRef = useRef<string | null>(null);
+  const positionedPostRef = useRef<string | null>(null);
 
   const getOriginalThreadUrl = (pageToOpen = initialPage) => {
     const params = new URLSearchParams({ tid: id || "" });
     if (pageToOpen > 1) params.set("page", String(pageToOpen));
     if (targetPid) params.set("pid", targetPid);
+    if (onlyAuthor && originalAuthorId) {
+      params.set('authorid', originalAuthorId);
+      params.delete('pid');
+    }
     return `https://bbs.nga.cn/read.php?${params.toString()}`;
   };
 
@@ -68,7 +83,7 @@ export default function ThreadDetail() {
   };
 
   const openOriginalAfterFailure = async (message: string, pageToOpen: number) => {
-    const fallbackKey = `${id}:${pageToOpen}:${targetPid || ""}`;
+    const fallbackKey = `${id}:${pageToOpen}:${targetPid || ""}:${onlyAuthor}`;
     if (autoFallbackKeyRef.current === fallbackKey) return;
 
     autoFallbackKeyRef.current = fallbackKey;
@@ -87,52 +102,68 @@ export default function ThreadDetail() {
     }
   };
 
-  const hasMorePosts = (items: Post[], totalReplies: number) => {
-    if (items.length === 0) return false;
-    const maxFloor = Math.max(...items.map((post) => Number(post.floor)).filter(Number.isFinite));
-    if (!Number.isFinite(maxFloor) || totalReplies <= 0) return items.length >= 20;
-    return maxFloor < totalReplies;
-  };
-
   useEffect(() => {
     if (id) {
       autoFallbackKeyRef.current = null;
+      positionedPostRef.current = null;
       // Check local storage for initial state, but we should ideally fetch from NGA
       const saved = JSON.parse(localStorage.getItem('nreader_saved_threads') || '[]');
       setIsSaved(saved.some((t: any) => t.id === id));
       
-      fetchPosts(false, initialPage);
+      moreInFlight.current = false;
+      setLoadingMore(false);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      fetchPosts(false, onlyAuthor ? 1 : initialPage);
     }
-  }, [id, initialPage]);
+    return () => { requestSeq.current++; };
+  }, [id, initialPage, onlyAuthor]);
 
   useEffect(() => {
-    if (!targetPid || loading) return;
-    requestAnimationFrame(() => {
-      document.getElementById(`post-${targetPid}`)?.scrollIntoView({ block: "center" });
+    const key = `${id}:${initialPage}:${targetPid}`;
+    if (!targetPid || onlyAuthor) {
+      positionedPostRef.current = null;
+      return;
+    }
+    if (loading || positionedPostRef.current === key) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(`post-${targetPid}`);
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        positionedPostRef.current = key;
+      }
     });
-  }, [targetPid, loading, posts]);
+    return () => cancelAnimationFrame(frame);
+  }, [id, initialPage, targetPid, loading, posts, onlyAuthor]);
 
-  const fetchPosts = async (useGuest = false, pageToLoad = initialPage) => {
+  const fetchPosts = async (useGuest = false, pageToLoad = onlyAuthor ? 1 : initialPage, request = ++requestSeq.current) => {
     if (!id) return;
+    moreInFlight.current = false;
+    setLoadingMore(false);
     setLoading(true);
     setError("");
     try {
-      const data = await getPostsByThread(id, pageToLoad, useGuest);
-      if (!data.posts || data.posts.length === 0) {
+      const data = await getPostsByThread(id, pageToLoad, useGuest, onlyAuthor ? originalAuthorId : undefined);
+      if (request !== requestSeq.current) return;
+      if (data.posts.length === 0 && !onlyAuthor) {
         throw new Error("该帖子暂无内容或已被删除");
       }
       setPosts(data.posts);
       setThreadTitle(data.threadTitle || "无标题");
       setReplyCount(data.replyCount || 0);
+      if (data.authorId) setOriginalAuthorId(data.authorId);
       setPage(pageToLoad);
-      setHasMore(hasMorePosts(data.posts, data.replyCount || 0));
+      setHasMore(data.hasMore);
       setLoading(false);
     } catch (err: any) {
+      if (request !== requestSeq.current) return;
       console.error("Fetch posts error:", err);
       
       if (!useGuest) {
         // Try guest mode if authenticated fetch fails; public threads should still be readable.
-        await fetchPosts(true, pageToLoad);
+        await fetchPosts(true, pageToLoad, request);
+      } else if (onlyAuthor) {
+        setError(err.message || '楼主内容加载失败');
+        setLoading(false);
       } else {
         await openOriginalAfterFailure(err.message || "未知错误", pageToLoad);
       }
@@ -140,17 +171,21 @@ export default function ThreadDetail() {
   };
 
   const loadMore = async () => {
-    if (loadingMore || !hasMore || !id) return;
+    if (loading || moreInFlight.current || !hasMore || !id) return;
+    moreInFlight.current = true;
     setLoadingMore(true);
+    const request = requestSeq.current;
     const nextPage = page + 1;
     try {
       let data;
       try {
-        data = await getPostsByThread(id, nextPage, false);
+        data = await getPostsByThread(id, nextPage, false, onlyAuthor ? originalAuthorId : undefined);
       } catch (error) {
         console.warn("Authenticated page load failed, retrying as guest:", error);
-        data = await getPostsByThread(id, nextPage, true);
+        if (request !== requestSeq.current) return;
+        data = await getPostsByThread(id, nextPage, true, onlyAuthor ? originalAuthorId : undefined);
       }
+      if (request !== requestSeq.current) return;
       if (data.posts.length === 0) {
         setHasMore(false);
       } else {
@@ -160,12 +195,15 @@ export default function ThreadDetail() {
         setPosts(mergedPosts);
         setPage(nextPage);
         setReplyCount(data.replyCount || replyCount);
-        setHasMore(newPosts.length > 0 && hasMorePosts(mergedPosts, data.replyCount || replyCount));
+        setHasMore(newPosts.length > 0 && data.hasMore);
       }
     } catch (err: any) {
       console.error("Failed to load more posts:", err);
     } finally {
-      setLoadingMore(false);
+      if (request === requestSeq.current) {
+        moreInFlight.current = false;
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -308,10 +346,11 @@ export default function ThreadDetail() {
   const activeSmileGroupData = ngaSmileGroups.find((group) => group.key === activeSmileGroup) || ngaSmileGroups[0];
 
   return (
-    <div className="flex flex-col h-full bg-[#FFFDF5] dark:bg-zinc-950">
-      <header className="sticky top-0 z-20 bg-[#FFFDF5]/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-2 py-2 flex items-center justify-between">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[#FFFDF5] dark:bg-zinc-950">
+      <header className="shrink-0 sticky top-0 z-20 bg-[#FFFDF5]/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-2 py-2 flex items-center justify-between">
         <button 
           onClick={() => navigate(-1)}
+          aria-label="返回"
           className="p-2 rounded-full hover:bg-[#FDF4D4] dark:hover:bg-zinc-800 transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />
@@ -320,6 +359,10 @@ export default function ThreadDetail() {
           <span className="text-sm font-medium text-gray-500 truncate">帖子详情</span>
         </div>
         <div className="flex items-center">
+          <label title={canFilterAuthor ? '仅看楼主' : '该帖暂无可用于筛选的楼主账号'} className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 px-2 py-2 whitespace-nowrap">
+            <input type="checkbox" checked={onlyAuthor} disabled={!canFilterAuthor} onChange={event => setOnlyAuthor(event.target.checked)} className="w-4 h-4 accent-amber-600" />
+            仅看楼主
+          </label>
           <button 
             onClick={handleToggleSave}
             disabled={saving}
@@ -330,7 +373,7 @@ export default function ThreadDetail() {
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-36" onScroll={handleScroll}>
+      <div ref={scrollRef} className="reader-scroll pb-20" onScroll={handleScroll}>
         {loading ? (
           <div className="flex items-center justify-center p-12">
             <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
@@ -361,7 +404,7 @@ export default function ThreadDetail() {
                 <button 
                   onClick={() => {
                     autoFallbackKeyRef.current = null;
-                    void fetchPosts(false, initialPage);
+                    void fetchPosts();
                   }}
                   className="px-6 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-full text-sm font-medium transition-colors"
                 >
@@ -391,6 +434,7 @@ export default function ThreadDetail() {
 
             {/* Posts */}
             <div className="divide-y divide-gray-100 dark:divide-zinc-800/50">
+              {onlyAuthor && posts.length === 0 && <p className="p-8 text-center text-sm text-gray-500">暂无可见的楼主发言</p>}
               {posts.map((post) => (
                 <div
                   key={post.id}
@@ -416,7 +460,7 @@ export default function ThreadDetail() {
                         </div>
                       </div>
                     </div>
-                    {post.floor === 0 && (
+                    {(Number(post.floor) === 0 || (canFilterAuthor && post.authorId === originalAuthorId)) && (
                       <span className="px-2 py-0.5 bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 text-[10px] font-bold rounded">
                          楼主
                       </span>
@@ -425,14 +469,7 @@ export default function ThreadDetail() {
 
                   {/* Post Content */}
                   <div className={textClasses}>
-                    {(() => {
-                      try {
-                        return parseBBCode(post.content, setFullscreenImage);
-                      } catch (e) {
-                        console.error("Parse BBCode error:", e);
-                        return <div className="text-red-500 text-xs italic">内容解析失败</div>;
-                      }
-                    })()}
+                    <PostContent content={post.content} onImageClick={setFullscreenImage} />
                   </div>
 
                   {/* Post Actions */}
@@ -568,7 +605,7 @@ export default function ThreadDetail() {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-7 gap-1 p-2 max-h-40 overflow-y-auto">
+                  <div className="grid grid-cols-7 gap-1 p-2 max-h-40 overflow-y-auto overscroll-y-none">
                     {activeSmileGroupData.smiles.map((smile) => (
                       <button
                         key={`${activeSmileGroupData.key}-${smile.name}`}

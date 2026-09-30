@@ -1,11 +1,12 @@
 {
   "name": "n-reader",
   "private": true,
-  "version": "1.0.15",
+  "version": "1.0.18",
   "description": "Mobile-first NGA reader with local web preview and Android app packaging.",
   "type": "module",
   "packageManager": "pnpm@11.7.0",
   "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "tsx server.ts",

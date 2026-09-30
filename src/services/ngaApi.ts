@@ -10,6 +10,7 @@ export interface Thread {
   replyCount: number;
   createdAt: string;
   isSticky?: boolean;
+  targetBoardId?: string;
 }
 
 export interface Post {
@@ -17,6 +18,7 @@ export interface Post {
   threadId: string;
   floor: number;
   author: string;
+  authorId: string;
   avatar?: string;
   content: string;
   createdAt: string;
@@ -30,16 +32,43 @@ export interface Board {
   description?: string;
 }
 
+export interface SubBoard extends Board {
+  selected: boolean;
+  selectable: boolean;
+  flags: number;
+  filterId: string;
+}
+
+export interface BoardPage {
+  threads: Thread[];
+  board: Board;
+  header: string;
+  headerThreadId: string;
+  subBoards: SubBoard[];
+  hasMore: boolean;
+}
+
+export interface PostPage {
+  posts: Post[];
+  threadTitle: string;
+  replyCount: number;
+  authorId: string;
+  hasMore: boolean;
+}
+
 const cache = new Map<string, { data: any, timestamp: number }>();
 const CACHE_TTL = 30000; // 30 seconds
+let cacheEpoch = 0;
 
 export function clearNgaRuntimeCache() {
+  cacheEpoch++;
   cache.clear();
   cachedFavorBoards = null;
   cachedFavorThreads = null;
 }
 
 export async function fetchNga(url: string, method: "GET" | "POST" = "GET", postData?: any, useGuest: boolean = false, forceRefresh: boolean = false) {
+  const requestEpoch = cacheEpoch;
   const cacheKey = `${method}:${url}:${typeof postData === 'object' ? JSON.stringify(postData) : (postData || '')}`;
   
   if (method === "GET" && !useGuest && !forceRefresh) {
@@ -55,7 +84,7 @@ export async function fetchNga(url: string, method: "GET" | "POST" = "GET", post
 
   if (canUseNativeNgaTransport()) {
     const data = await fetchNgaNative(url, method, postData, uid, cid);
-    if (method === "GET" && !data.error && !useGuest) {
+    if (method === "GET" && !data.error && !useGuest && requestEpoch === cacheEpoch) {
       cache.set(cacheKey, { data, timestamp: Date.now() });
     }
     return data;
@@ -85,7 +114,7 @@ export async function fetchNga(url: string, method: "GET" | "POST" = "GET", post
   
   const data = await res.json();
   
-  if (method === "GET" && !data.error && !useGuest) {
+  if (method === "GET" && !data.error && !useGuest && requestEpoch === cacheEpoch) {
     cache.set(cacheKey, { data, timestamp: Date.now() });
   }
   
@@ -118,27 +147,52 @@ export async function getFavorBoards(forceRefresh = false): Promise<Board[]> {
     boards.push({
       id: b.fid?.toString(),
       name: b.name || "未知板块",
-      icon: "📌",
-      description: "收藏板块"
     });
   }
   
   cachedFavorBoards = boards;
   return boards;
 }
-export async function getThreadsByBoard(boardId: string, page = 1, forceRefresh = false): Promise<Thread[]> {
-  const data = await fetchNga(`https://bbs.nga.cn/thread.php?fid=${boardId}&page=${page}&__output=8`, "GET", undefined, false, forceRefresh);
+export async function getBoardPage(boardId: string, page = 1, forceRefresh = false): Promise<BoardPage> {
+  const params = new URLSearchParams({ page: String(page), __output: '8' });
+  params.set(boardId.startsWith('t') ? 'stid' : 'fid', boardId.replace(/^t/, ''));
+  const data = await fetchNga(`https://bbs.nga.cn/thread.php?${params}`, "GET", undefined, false, forceRefresh);
   
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
 
-  const threadsData = data.data?.__T || {};
+  return parseBoardPage(data.data || {}, boardId, page);
+}
+
+export function parseBoardPage(data: any, boardId: string, page: number): BoardPage {
+  const forum = data.__F || {};
+  const subBoards: SubBoard[] = Object.entries(forum.sub_forums || {}).flatMap(([key, value]) => {
+    const entry = value as any;
+    if (!entry || !/^-?\d+$/.test(String(entry[0])) || !entry[1]) return [];
+    const flags = Number(entry[4]) || 0;
+    // Mirror entries may also have a t-prefixed key; their flags still identify a regular forum.
+    const collection = Boolean(flags & 16) || (entry[4] == null && key.startsWith('t'));
+    const filterId = String(entry[3] || (collection ? entry[0] : ''));
+    return [{
+      id: `${collection ? 't' : ''}${entry[0]}`,
+      name: String(entry[1]),
+      description: String(entry[2] || ''),
+      selected: Boolean(flags & 4),
+      selectable: Boolean((flags & 2) || (flags & 768) === 768 || (flags & 1280) === 1280)
+        && Boolean((flags & 1) || ((flags & 48) && filterId)),
+      flags, filterId,
+    }];
+  });
+  const threadsData = data.__T || {};
   const threads: Thread[] = [];
   
   for (const key in threadsData) {
     const t = threadsData[key];
-    if (typeof t !== 'object') continue;
+    if (!t || typeof t !== 'object' || t.tid == null) continue;
+    const shortcut = subBoards.find(sub => sub.filterId === String(t.tid));
+    const targetBoardId = shortcut?.id || ((Number(t.type) & 0x8000) ? `t${t.tid}` :
+      (Number(t.type) & 0x200000) && t.topic_misc_var?.[0] ? String(t.topic_misc_var[0]) : undefined);
     threads.push({
       id: t.tid?.toString(),
       boardId: t.fid?.toString(),
@@ -146,21 +200,46 @@ export async function getThreadsByBoard(boardId: string, page = 1, forceRefresh 
       author: t.author,
       replyCount: t.replies,
       createdAt: t.postdate ? new Date(t.postdate * 1000).toISOString() : new Date().toISOString(),
-      isSticky: t.topic_misc?.includes('1')
+      isSticky: String(t.topic_misc || '').includes('1'),
+      targetBoardId,
     });
   }
   
-  return threads.sort((a, b) => {
+  threads.sort((a, b) => {
     if (a.isSticky && !b.isSticky) return -1;
     if (!a.isSticky && b.isSticky) return 1;
     return 0;
   });
+  const total = data.__ROWS == null ? NaN : Number(data.__ROWS);
+  const perPage = Number(data.__T__ROWS_PAGE) || 35;
+  return {
+    threads,
+    board: { id: boardId, name: String(forum.name || '') },
+    header: typeof forum.info === 'string' ? forum.info : '',
+    headerThreadId: /^[1-9]\d*$/.test(String(forum.topped_topic)) ? String(forum.topped_topic) : '',
+    subBoards,
+    hasMore: threads.length > 0 && (Number.isFinite(total) ? page * perPage < total : true),
+  };
 }
 
-export async function getPostsByThread(threadId: string, page = 1, useGuest = false): Promise<{posts: Post[], threadTitle: string, replyCount: number}> {
+export async function setSubBoardSelected(boardId: string, subBoard: SubBoard, selected: boolean): Promise<void> {
+  if (!subBoard.selectable) throw new Error('该子板块不支持筛选');
+  const union = Boolean(subBoard.flags & 1);
+  const params = new URLSearchParams({ __lib: 'user_option', __act: 'set', raw: '3', __output: '8' });
+  params.set((union ? selected : !selected) ? 'add' : 'del', union ? subBoard.id : subBoard.filterId);
+  const response = await fetchNga(`https://bbs.nga.cn/nuke.php?${params}`, 'POST', {
+    fid: boardId.replace(/^t/, ''), type: union ? '0' : '1',
+    info: union ? 'add_to_allow_union_fids' : 'add_to_block_tids',
+  });
+  if (response.error) throw new Error(getNgaError(response) || '子板块设置失败');
+  clearNgaRuntimeCache();
+}
+
+export async function getPostsByThread(threadId: string, page = 1, useGuest = false, authorId?: string): Promise<PostPage> {
+  const filter = authorId ? `&authorid=${encodeURIComponent(authorId)}` : '';
   const data = await fetchFirstNga([
-    `https://bbs.nga.cn/read.php?tid=${threadId}&page=${page}&__output=11`,
-    `https://bbs.nga.cn/read.php?tid=${threadId}&page=${page}&__output=8`,
+    `https://bbs.nga.cn/read.php?tid=${threadId}&page=${page}&__output=11${filter}`,
+    `https://bbs.nga.cn/read.php?tid=${threadId}&page=${page}&__output=8${filter}`,
   ], useGuest);
   
   if (data.error) {
@@ -175,7 +254,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
   
   for (const key in postsData) {
     const p = postsData[key];
-    if (typeof p !== 'object') continue;
+    if (!p || typeof p !== 'object') continue;
     const user = usersData[p.authorid];
     let avatar = user?.avatar;
     if (typeof avatar === 'string' && avatar.startsWith('{')) {
@@ -195,6 +274,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
       threadId: p.tid?.toString(),
       floor: p.lou,
       author: user?.username || p.authorid?.toString() || "匿名",
+      authorId: String(p.authorid ?? ''),
       avatar: avatar,
       content: p.content || "",
       createdAt: p.postdate,
@@ -202,10 +282,17 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
     });
   }
   
+  const total = data.data?.__ROWS == null ? NaN : Number(data.data.__ROWS);
+  const perPage = Number(data.data?.__R__ROWS_PAGE) || 20;
+  const replyCount = Number(threadInfo.replies) || 0;
+  const maxFloor = Math.max(...posts.map(post => Number(post.floor)).filter(Number.isFinite));
   return {
     posts,
     threadTitle: threadInfo.subject || "帖子详情",
-    replyCount: threadInfo.replies || 0
+    replyCount,
+    authorId: String(threadInfo.authorid ?? posts.find(post => Number(post.floor) === 0)?.authorId ?? ''),
+    hasMore: posts.length > 0 && (Number.isFinite(total) ? page * perPage < total :
+      authorId ? posts.length >= perPage : Number.isFinite(maxFloor) && replyCount > 0 ? maxFloor < replyCount : posts.length >= perPage),
   };
 }
 

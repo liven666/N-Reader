@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import MobileLayout from "./components/layout/MobileLayout";
 import BoardList from "./pages/BoardList";
 import ThreadList from "./pages/ThreadList";
+import BoardInfo from "./pages/BoardInfo";
 import ThreadDetail from "./pages/ThreadDetail";
 import Following from "./pages/Following";
 import Messages from "./pages/Messages";
@@ -26,6 +27,7 @@ export default function App() {
             <Route path="messages" element={<Messages />} />
             <Route path="profile" element={<Profile />} />
             <Route path="board/:id" element={<ThreadList />} />
+            <Route path="board/:id/info" element={<BoardInfo />} />
             <Route path="thread/:id" element={<ThreadDetail />} />
             <Route path="*" element={<div className="p-8 text-center">页面开发中...</div>} />
           </Route>

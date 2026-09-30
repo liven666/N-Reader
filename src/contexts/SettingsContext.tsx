@@ -6,6 +6,8 @@ type LineHeight = 'tight' | 'normal' | 'loose';
 interface SettingsContextType {
   fontSize: FontSize;
   setFontSize: (size: FontSize) => void;
+  titleFontSize: FontSize;
+  setTitleFontSize: (size: FontSize) => void;
   lineHeight: LineHeight;
   setLineHeight: (height: LineHeight) => void;
 }
@@ -13,6 +15,10 @@ interface SettingsContextType {
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
+  const [titleFontSize, setTitleFontSize] = useState<FontSize>(() => {
+    const saved = localStorage.getItem('nreader_titleFontSize');
+    return saved === 'small' || saved === 'large' ? saved : 'medium';
+  });
   const [fontSize, setFontSize] = useState<FontSize>(() => {
     return (localStorage.getItem('nreader_fontSize') as FontSize) || 'medium';
   });
@@ -26,15 +32,25 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [fontSize]);
 
   useEffect(() => {
+    localStorage.setItem('nreader_titleFontSize', titleFontSize);
+  }, [titleFontSize]);
+
+  useEffect(() => {
     localStorage.setItem('nreader_lineHeight', lineHeight);
   }, [lineHeight]);
 
   return (
-    <SettingsContext.Provider value={{ fontSize, setFontSize, lineHeight, setLineHeight }}>
+    <SettingsContext.Provider value={{ fontSize, setFontSize, titleFontSize, setTitleFontSize, lineHeight, setLineHeight }}>
       {children}
     </SettingsContext.Provider>
   );
 }
+
+export const titleFontClasses: Record<FontSize, string> = {
+  small: 'text-sm',
+  medium: 'text-base',
+  large: 'text-lg',
+};
 
 export function useSettings() {
   const context = useContext(SettingsContext);

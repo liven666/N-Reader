@@ -11,7 +11,7 @@ export function HotBoardEditModal({ board, onSave, onClose }: HotBoardEditModalP
   const [id, setId] = useState(board?.id || '');
   const [name, setName] = useState(board?.name || '');
   const [description, setDescription] = useState(board?.description || '');
-  const [icon, setIcon] = useState(board?.icon || '📌');
+  const [icon, setIcon] = useState(board?.icon === '📌' ? '' : board?.icon || '');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,7 +57,7 @@ export function HotBoardEditModal({ board, onSave, onClose }: HotBoardEditModalP
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">图标 (Emoji)</label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">备用图标 (可选)</label>
             <input 
               type="text" 
               value={icon} 

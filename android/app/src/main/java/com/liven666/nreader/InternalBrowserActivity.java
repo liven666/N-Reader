@@ -30,7 +30,6 @@ public class InternalBrowserActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureSystemBars();
 
         String url = getIntent().getStringExtra("url");
         if (url == null || url.trim().isEmpty()) {
@@ -72,6 +71,7 @@ public class InternalBrowserActivity extends Activity {
         toolbar.addView(close, new LinearLayout.LayoutParams(dp(72), dp(44)));
 
         webView = new WebView(this);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -121,7 +121,7 @@ public class InternalBrowserActivity extends Activity {
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
         root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
-        applySystemInsets(root, toolbar);
+        SystemBarInsets.install(getWindow(), root, SURFACE_COLOR, false);
 
         webView.loadUrl(url);
     }
@@ -151,38 +151,6 @@ public class InternalBrowserActivity extends Activity {
         button.setTextSize(14);
         button.setGravity(Gravity.CENTER);
         return button;
-    }
-
-    private void configureSystemBars() {
-        getWindow().setStatusBarColor(SURFACE_COLOR);
-        getWindow().setNavigationBarColor(SURFACE_COLOR);
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            }
-            getWindow().getDecorView().setSystemUiVisibility(flags);
-        }
-    }
-
-    private void applySystemInsets(LinearLayout root, LinearLayout toolbar) {
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            int topInset = insets.getSystemWindowInsetTop();
-            int bottomInset = insets.getSystemWindowInsetBottom();
-
-            toolbar.setPadding(dp(8), topInset + dp(8), dp(8), dp(8));
-            ViewGroup.LayoutParams toolbarParams = toolbar.getLayoutParams();
-            toolbarParams.height = topInset + dp(60);
-            toolbar.setLayoutParams(toolbarParams);
-
-            if (webView != null) {
-                webView.setPadding(0, 0, 0, bottomInset);
-            }
-
-            return insets;
-        });
-        root.requestApplyInsets();
     }
 
     private boolean isHttpUrl(Uri uri) {

@@ -82,12 +82,12 @@ export default function Messages() {
   ].join(" ");
 
   return (
-    <div className="flex flex-col h-full bg-[#FFF9E6] dark:bg-zinc-950">
-      <header className="sticky top-0 z-10 bg-[#FFFDF5]/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-4 py-3">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[#FFF9E6] dark:bg-zinc-950">
+      <header className="shrink-0 sticky top-0 z-10 bg-[#FFFDF5]/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-4 py-3">
         <h1 className="text-xl font-bold tracking-tight">消息中心</h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="reader-scroll p-4">
         <div className="grid grid-cols-3 gap-3 mb-6">
           <button onClick={() => setFilter("reaction")} className={filterButtonClass(filter === "reaction")}>
             <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400 mb-2">
@@ -194,7 +194,7 @@ export default function Messages() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 overflow-y-auto max-h-[70vh]">
+            <div className="p-4 overflow-y-auto overscroll-y-none max-h-[70vh]">
               {privateLoading ? (
                 <div className="flex justify-center p-8">
                   <Loader2 className="w-7 h-7 animate-spin text-amber-500" />

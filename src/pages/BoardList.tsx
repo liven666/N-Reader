@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MOCK_BOARDS } from "../services/mockData";
 import { getFavorBoards, getCachedFavorBoards, toggleFavorBoard, searchThreads, Board, Thread } from "../services/ngaApi";
@@ -8,6 +8,8 @@ import { zhCN } from "date-fns/locale";
 import { SortableList } from "../components/SortableList";
 import { HotBoardEditModal } from "../components/HotBoardEditModal";
 import { isLoginRequiredError } from "../utils/authErrors";
+import BoardIcon from "../components/BoardIcon";
+import { useSettings, titleFontClasses } from "../contexts/SettingsContext";
 
 const SEARCH_HISTORY_KEY = "nreader_search_history";
 const SEARCH_STATE_KEY = "nreader_search_state";
@@ -61,6 +63,7 @@ function readSavedSearchState(query: string): SavedSearchState | null {
 }
 
 export default function BoardList() {
+  const { titleFontSize } = useSettings();
   const initialSearchRef = useRef<{ query: string; state: SavedSearchState | null } | null>(null);
   if (!initialSearchRef.current) {
     const query = getInitialSearchQuery();
@@ -114,7 +117,7 @@ export default function BoardList() {
       .map(b => [b.id, b])).values())
     : [];
 
-  const getSearchScrollTop = () => rootRef.current?.parentElement?.scrollTop || 0;
+  const getSearchScrollTop = () => rootRef.current?.scrollTop || 0;
 
   const persistSearchState = (scrollTop = getSearchScrollTop()) => {
     const query = searchQuery.trim();
@@ -197,16 +200,13 @@ export default function BoardList() {
     }
   }, [searchQuery, searchThreadsResult, searchPage, hasMoreThreads, searchThreadError]);
 
-  useEffect(() => {
-    if (!restoredScrollTopRef.current) return;
-    const timer = window.setTimeout(() => {
-      const scrollContainer = rootRef.current?.parentElement;
-      if (scrollContainer) {
-        scrollContainer.scrollTop = restoredScrollTopRef.current;
-        restoredScrollTopRef.current = 0;
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
+  useLayoutEffect(() => {
+    if (!restoredScrollTopRef.current || !searchThreadsResult.length) return;
+    const scrollContainer = rootRef.current;
+    if (scrollContainer) {
+      scrollContainer.scrollTop = restoredScrollTopRef.current;
+      restoredScrollTopRef.current = 0;
+    }
   }, [searchThreadsResult.length]);
 
   const sortFavorBoards = (boards: Board[], order: string[]) => {
@@ -268,10 +268,10 @@ export default function BoardList() {
 
   useEffect(() => {
     const query = searchQuery.trim();
-    if (skipInitialSearchRef.current) {
-      skipInitialSearchRef.current = false;
+    if (skipInitialSearchRef.current && query === initialSearch.query) {
       return;
     }
+    skipInitialSearchRef.current = false;
 
     if (query.length > 1) {
       setSearchThreadsResult([]);
@@ -365,8 +365,8 @@ export default function BoardList() {
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <header className="sticky top-0 z-10 bg-[#FFFDF5]/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-gray-100 dark:border-zinc-800 px-4 py-3 flex items-center justify-between">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden">
+      <header className="shrink-0 sticky top-0 z-10 bg-[#FFFDF5]/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-gray-100 dark:border-zinc-800 px-4 py-3 flex items-center justify-between">
         {isSearching ? (
           <div className="flex-1 flex items-center bg-[#FDF4D4] dark:bg-zinc-800 rounded-full px-3 py-1.5 mr-2">
             <Search className="w-4 h-4 text-gray-400 mr-2" />
@@ -396,7 +396,7 @@ export default function BoardList() {
         </button>
       </header>
 
-      <div ref={rootRef} className="p-4 space-y-6">
+      <div ref={rootRef} className="reader-scroll p-4 space-y-6">
         {isSearching && trimmedSearchQuery === "" ? (
           <section>
             <div className="flex items-center justify-between px-1 mb-3">
@@ -451,11 +451,9 @@ export default function BoardList() {
                   to={`/board/${board.id}`}
                   className="flex items-center p-4 hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/50 transition-colors active:bg-[#FDF4D4] dark:active:bg-zinc-800"
                 >
-                  <div className="w-8 h-8 flex items-center justify-center bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-md text-lg mr-3">
-                    {board.icon || "📌"}
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-base font-medium">{board.name}</h3>
+                  <BoardIcon board={board} className="w-9 h-9 mr-3" />
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-base font-medium break-words">{board.name}</h3>
                   </div>
                   <button 
                     onClick={(e) => handleToggleFavor(e, board.id, isBoardFavorited(board.id))}
@@ -500,8 +498,8 @@ export default function BoardList() {
                     >
                       <div className="flex items-start gap-3">
                         <div className="flex-1 min-w-0">
-                          <h2 className="text-base font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 flex items-start gap-2">
-                            <span className="line-clamp-2">{thread.title}</span>
+                          <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 flex items-start gap-2`}>
+                            <span className="line-clamp-3 break-words">{thread.title}</span>
                           </h2>
                           <div className="flex items-center text-xs text-gray-500 dark:text-gray-400 space-x-3">
                             <span className="flex items-center font-medium text-gray-600 dark:text-gray-300">
@@ -582,11 +580,9 @@ export default function BoardList() {
                       <div {...dragHandleProps} className="mr-3 text-gray-400 cursor-grab active:cursor-grabbing">
                         <GripVertical className="w-5 h-5" />
                       </div>
-                      <div className="w-10 h-10 flex items-center justify-center bg-[#FFFDF5] dark:bg-zinc-700 rounded-lg shadow-sm text-xl mr-3">
-                        {board.icon || "📌"}
-                      </div>
+                      <BoardIcon board={board} className="w-9 h-9 mr-3" />
                       <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                        <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 break-words">
                           {board.name}
                         </h3>
                       </div>
@@ -594,23 +590,18 @@ export default function BoardList() {
                   )}
                 />
               ) : (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2">
                   {(showAllFavs ? favorBoards : favorBoards.slice(0, 10)).map((board) => (
                     <Link
                       key={board.id}
                       to={`/board/${board.id}`}
-                      className="flex items-center p-3 bg-[#FFF9E6] dark:bg-zinc-800/50 rounded-xl border border-gray-100 dark:border-zinc-800 hover:shadow-sm transition-all active:scale-95"
+                      className="flex items-center gap-2 p-2.5 min-h-16 bg-[#FFF9E6] dark:bg-zinc-800/50 rounded-lg border border-gray-100 dark:border-zinc-800 hover:shadow-sm transition-colors"
                     >
-                      <div className="w-10 h-10 flex items-center justify-center bg-[#FFFDF5] dark:bg-zinc-700 rounded-lg shadow-sm text-xl mr-3">
-                        {board.icon || "📌"}
-                      </div>
+                      <BoardIcon board={board} className="w-8 h-8" />
                       <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                        <h3 className="text-sm leading-snug font-medium text-gray-900 dark:text-gray-100 break-words">
                           {board.name}
                         </h3>
-                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                          {board.description || "收藏板块"}
-                        </p>
                       </div>
                     </Link>
                   ))}
@@ -656,11 +647,9 @@ export default function BoardList() {
                     <div {...dragHandleProps} className="mr-3 text-gray-400 cursor-grab active:cursor-grabbing">
                       <GripVertical className="w-5 h-5" />
                     </div>
-                    <div className="w-8 h-8 flex items-center justify-center bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-md text-lg mr-3">
-                      {board.icon}
-                    </div>
-                    <div className="flex-1">
-                      <h3 className="text-base font-medium">{board.name}</h3>
+                    <BoardIcon board={board} className="w-9 h-9 mr-3" />
+                    <div className="flex-1 min-w-0">
+                      <h3 className="text-base font-medium break-words">{board.name}</h3>
                     </div>
                     <button 
                       onClick={() => {
@@ -687,11 +676,9 @@ export default function BoardList() {
                   to={`/board/${board.id}`}
                   className="flex items-center p-4 hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/50 transition-colors active:bg-[#FDF4D4] dark:active:bg-zinc-800"
                 >
-                  <div className="w-8 h-8 flex items-center justify-center bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-md text-lg mr-3">
-                    {board.icon}
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-base font-medium">{board.name}</h3>
+                  <BoardIcon board={board} className="w-9 h-9 mr-3" />
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-base font-medium break-words">{board.name}</h3>
                   </div>
                   <button 
                     onClick={(e) => handleToggleFavor(e, board.id, isBoardFavorited(board.id))}
