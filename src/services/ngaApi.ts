@@ -1,6 +1,7 @@
 import { canUseNativeNgaTransport, fetchNgaNative } from "./ngaNative";
 import { readNgaCredentials } from "./ngaCredentials";
 import { normalizeNgaImageUrl } from "../utils/ngaImage";
+import { decodeNgaTopicMisc } from "../utils/ngaTopicMisc";
 
 export interface Thread {
   id: string;
@@ -11,6 +12,7 @@ export interface Thread {
   createdAt: string;
   isSticky?: boolean;
   targetBoardId?: string;
+  collectionId?: string;
 }
 
 export interface Post {
@@ -62,6 +64,7 @@ let cacheEpoch = 0;
 
 export function clearNgaRuntimeCache() {
   cacheEpoch++;
+  favorEpoch++;
   cache.clear();
   cachedFavorBoards = null;
   cachedFavorThreads = null;
@@ -84,7 +87,7 @@ export async function fetchNga(url: string, method: "GET" | "POST" = "GET", post
 
   if (canUseNativeNgaTransport()) {
     const data = await fetchNgaNative(url, method, postData, uid, cid);
-    if (method === "GET" && !data.error && !useGuest && requestEpoch === cacheEpoch) {
+    if (method === "GET" && data && !data.error && !useGuest && requestEpoch === cacheEpoch) {
       cache.set(cacheKey, { data, timestamp: Date.now() });
     }
     return data;
@@ -114,7 +117,7 @@ export async function fetchNga(url: string, method: "GET" | "POST" = "GET", post
   
   const data = await res.json();
   
-  if (method === "GET" && !data.error && !useGuest && requestEpoch === cacheEpoch) {
+  if (method === "GET" && data && !data.error && !useGuest && requestEpoch === cacheEpoch) {
     cache.set(cacheKey, { data, timestamp: Date.now() });
   }
   
@@ -122,6 +125,7 @@ export async function fetchNga(url: string, method: "GET" | "POST" = "GET", post
 }
 
 let cachedFavorBoards: Board[] | null = null;
+let favorEpoch = 0;
 
 export function getCachedFavorBoards(): Board[] | null {
   return cachedFavorBoards;
@@ -132,7 +136,8 @@ export async function getFavorBoards(forceRefresh = false): Promise<Board[]> {
     return cachedFavorBoards;
   }
 
-  const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=forum_favor2&__act=forum_favor&action=get&__output=8`);
+  const requestEpoch = favorEpoch;
+  const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=forum_favor2&__act=forum_favor&action=get&__output=8`, 'GET', undefined, false, true);
   
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
@@ -143,14 +148,16 @@ export async function getFavorBoards(forceRefresh = false): Promise<Board[]> {
   
   for (const key in boardsData) {
     const b = boardsData[key];
-    if (typeof b !== 'object' || b === null || !b.fid) continue;
+    if (typeof b !== 'object' || b === null || (!b.fid && !b.stid)) continue;
+    const collection = /^[1-9]\d*$/.test(String(b.stid));
     boards.push({
-      id: b.fid?.toString(),
+      id: collection ? `t${b.stid}` : String(b.fid),
       name: b.name || "未知板块",
+      ...(collection && b.fid ? { icon: `https://img4.nga.cn/ngabbs/nga_classic/f/app/${b.fid}.png` } : {}),
     });
   }
   
-  cachedFavorBoards = boards;
+  if (requestEpoch === favorEpoch) cachedFavorBoards = boards;
   return boards;
 }
 export async function getBoardPage(boardId: string, page = 1, forceRefresh = false): Promise<BoardPage> {
@@ -190,9 +197,12 @@ export function parseBoardPage(data: any, boardId: string, page: number): BoardP
   for (const key in threadsData) {
     const t = threadsData[key];
     if (!t || typeof t !== 'object' || t.tid == null) continue;
+    const misc = { ...decodeNgaTopicMisc(t.topic_misc), ...t.topic_misc_var };
+    const collectionId = Number(misc[2]);
+    const forumId = Number(misc[3]);
     const shortcut = subBoards.find(sub => sub.filterId === String(t.tid));
     const targetBoardId = shortcut?.id || ((Number(t.type) & 0x8000) ? `t${t.tid}` :
-      (Number(t.type) & 0x200000) && t.topic_misc_var?.[0] ? String(t.topic_misc_var[0]) : undefined);
+      (Number(t.type) & 0x200000) && Number.isSafeInteger(forumId) && forumId !== 0 ? String(forumId) : undefined);
     threads.push({
       id: t.tid?.toString(),
       boardId: t.fid?.toString(),
@@ -202,14 +212,10 @@ export function parseBoardPage(data: any, boardId: string, page: number): BoardP
       createdAt: t.postdate ? new Date(t.postdate * 1000).toISOString() : new Date().toISOString(),
       isSticky: String(t.topic_misc || '').includes('1'),
       targetBoardId,
+      collectionId: Number.isSafeInteger(collectionId) && collectionId > 0 ? `t${collectionId}` : undefined,
     });
   }
-  
-  threads.sort((a, b) => {
-    if (a.isSticky && !b.isSticky) return -1;
-    if (!a.isSticky && b.isSticky) return 1;
-    return 0;
-  });
+  // Upstream order keeps each shortcut adjacent to its original preview posts.
   const total = data.__ROWS == null ? NaN : Number(data.__ROWS);
   const perPage = Number(data.__T__ROWS_PAGE) || 35;
   return {
@@ -297,11 +303,14 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
 }
 
 export async function toggleFavorBoard(boardId: string, action: 'add' | 'del'): Promise<void> {
-  const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=forum_favor2&__act=forum_favor&action=${action}&fid=${boardId}&__output=8`);
+  const params = new URLSearchParams({ __lib: 'forum_favor2', __act: 'forum_favor', action, __output: '8' });
+  params.set(boardId.startsWith('t') ? 'stid' : 'fid', boardId.replace(/^t/, ''));
+  const data = await fetchNga(`https://bbs.nga.cn/nuke.php?${params}`);
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
   // Clear cache
+  favorEpoch++;
   cachedFavorBoards = null;
   for (const key of cache.keys()) {
     if (key.includes('forum_favor2')) {
@@ -431,7 +440,7 @@ export interface PrivateMessageThread {
 }
 
 export interface CheckInResult {
-  checked: boolean;
+  checked: boolean | null;
   message: string;
 }
 
@@ -505,143 +514,88 @@ async function fetchFirstNga(urls: string[], useGuest = false) {
   throw lastError || new Error("NGA 接口请求失败");
 }
 
-function stringifyNgaStatus(data: any) {
-  if (!data || typeof data !== "object") return "";
-  const parts: string[] = [];
-  const visit = (value: any) => {
-    if (parts.length >= 8 || value === null || value === undefined) return;
-    if (typeof value === "string" || typeof value === "number") {
-      const text = String(value).trim();
-      if (text) parts.push(text);
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.slice(0, 8).forEach(visit);
-      return;
-    }
-    if (typeof value === "object") {
-      Object.values(value).slice(0, 12).forEach(visit);
-    }
-  };
-
-  visit(data);
-  return parts.join(" ");
+function checkedFromMessage(message: string): boolean | null {
+  if (/未签到|尚未.*签到|还没.*签到|还未.*签到|签到失败|未完成签到|\bunchecked\b|\bnot checked\b/i.test(message)) return false;
+  if (/签到(?:成功|完成)|(?:已经|今日已|今天已|您已|你已|已)签(?:到|过)|\bchecked in\b/i.test(message)) return true;
+  return null;
 }
 
-function flattenNgaPrimitives(value: any, output: string[] = []) {
-  if (value === null || value === undefined) return output;
-  if (typeof value === "string" || typeof value === "number") {
-    output.push(String(value).trim());
-    return output;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item) => flattenNgaPrimitives(item, output));
-    return output;
-  }
-  if (typeof value === "object") {
-    Object.values(value).forEach((item) => flattenNgaPrimitives(item, output));
-  }
-  return output;
-}
-
-function inferCheckedIn(data: any, text: string) {
-  if (/已签到|已经签到|今日.*签|已完成|success|成功|连续|checked/i.test(text)) return true;
-  if (/未签到|尚未|未完成/.test(text)) return false;
-
-  const uid = readNgaCredentials().uid;
-  const values = flattenNgaPrimitives(data?.data || data);
-  const uidIndex = uid ? values.findIndex((value) => value === uid) : -1;
-  if (uidIndex >= 0 && values[uidIndex + 1] !== undefined) {
-    return values[uidIndex + 1] === "1";
-  }
-
-  return false;
-}
-
-function makeCheckInResult(data: any, fallbackMessage: string): CheckInResult {
+function makeCheckInResult(data: any): CheckInResult {
+  if (!data || typeof data !== 'object') return { checked: null, message: '签到状态待确认' };
   const errorMsg = getNgaError(data);
   if (errorMsg) {
     const message = String(errorMsg);
-    if (/已签到|已经签到|今日.*签|已完成|重复/.test(message)) {
-      return { checked: true, message };
-    }
-    throw new Error(message || "签到失败");
+    if (checkedFromMessage(message) === true) return { checked: true, message };
+    throw new Error(message);
   }
 
-  const text = stringifyNgaStatus(data);
-  const checked = inferCheckedIn(data, text);
-  const hasReadableMessage = /[A-Za-z\u4e00-\u9fff]/.test(text);
+  const record = data.data?.[0] ?? data.data;
+  const message = typeof record === 'string' ? record.trim()
+    : firstString(record, ['message', 'msg']) || firstString(data, ['message', 'msg']);
+  let checked: boolean | null = null;
+  // get_stat returns the sign-in record first; later entries are balances, not status flags.
+  if (record && typeof record === 'object') {
+    const lastDay = record.last_day;
+    const nowDay = record.now_day;
+    if (lastDay !== undefined && nowDay !== undefined && /^\d+$/.test(String(lastDay))
+      && /^\d+$/.test(String(nowDay)) && Number(nowDay) > 0 && Number(lastDay) <= Number(nowDay)) {
+      checked = Number(lastDay) === Number(nowDay);
+    } else if (typeof record.checked === 'boolean' || record.checked === 0 || record.checked === 1) {
+      checked = Boolean(record.checked);
+    }
+  }
+  checked ??= checkedFromMessage(message);
+
+  let summary = '';
+  if (checked !== null && record && typeof record === 'object') {
+    const counts = [['continued', '连续'], ['sum', '累计']].flatMap(([key, label]) => {
+      const value = record[key];
+      return value !== undefined && /^\d+$/.test(String(value)) ? [`${label}签到 ${value} 天`] : [];
+    });
+    summary = counts.join(' · ');
+  }
   return {
     checked,
-    message: hasReadableMessage ? text : fallbackMessage,
+    message: message || summary || (checked === true ? '今日已签到' : checked === false ? '今日尚未签到' : '签到状态待确认'),
   };
 }
 
-function collectMissionIds(value: any, output: string[] = []) {
-  if (!value || typeof value !== "object") return output;
-
-  const maybeId = value.mid ?? value.id ?? value["0"];
-  if (maybeId !== undefined && maybeId !== null && /^\d+$/.test(String(maybeId))) {
-    output.push(String(maybeId));
-  }
-
-  for (const child of Object.values(value)) {
-    collectMissionIds(child, output);
-  }
-
-  return [...new Set(output)];
-}
-
 export async function getCheckInStatus(): Promise<CheckInResult> {
-  const data = await fetchFirstNga([
-    "https://bbs.nga.cn/nuke.php?__lib=check_in&__act=get_stat&__output=8",
-    "https://bbs.nga.cn/nuke.php?__lib=check_in&__act=get_stat&raw=3&__output=8",
-  ]);
-  return makeCheckInResult(data, "签到状态已同步");
+  const data = await fetchNga("https://bbs.nga.cn/nuke.php?__lib=check_in&__act=get_stat&__output=8", "GET", undefined, false, true);
+  return makeCheckInResult(data);
 }
 
 export async function checkIn(): Promise<CheckInResult> {
-  const currentStatus = await getCheckInStatus().catch(() => null);
+  const credentials = readNgaCredentials();
+  if (!credentials.uid || !credentials.cid) throw new Error('请先登录后再签到');
+
+  const isAuthError = (error: unknown) => /登录|凭证|CLIENT/i.test(String(error instanceof Error ? error.message : error));
+  const currentStatus = await getCheckInStatus().catch(error => {
+    if (isAuthError(error)) throw error;
+    return null;
+  });
   if (currentStatus?.checked) {
-    return { checked: true, message: "今日已签到" };
+    return { ...currentStatus, message: "今日已签到" };
   }
 
+  let failure: unknown;
   try {
-    const data = await fetchFirstNga([
-      "https://bbs.nga.cn/nuke.php?__lib=check_in&__act=check_in&__output=8",
-      "https://bbs.nga.cn/nuke.php?__lib=check_in&__act=check_in&raw=3&__output=8",
-    ]);
-    return makeCheckInResult(data, "签到完成");
-  } catch (directError) {
-    const checkedAfterDirectError = await getCheckInStatus().catch(() => null);
-    if (checkedAfterDirectError?.checked) {
-      return { checked: true, message: "今日已签到" };
+    const data = await fetchNga("https://bbs.nga.cn/nuke.php?__lib=check_in&__act=check_in&__output=8", "POST", {});
+    const result = makeCheckInResult(data);
+    if (result.checked === true) return result;
+    if (result.checked === false) failure = new Error(result.message);
+  } catch (error) {
+    if (isAuthError(error)) throw error;
+    if (checkedFromMessage(String(error instanceof Error ? error.message : error)) === true) {
+      return { checked: true, message: '今日已签到' };
     }
-
-    const missions = await fetchFirstNga([
-      "https://bbs.nga.cn/nuke.php?__lib=mission&__act=get&event=1&type=1&available=1&__output=8",
-      "https://bbs.nga.cn/nuke.php?__lib=mission&__act=get&event=1&type=1&available=1&raw=3&__output=8",
-    ]);
-    const missionError = getNgaError(missions);
-    if (missionError) throw new Error(String(missionError));
-
-    const missionIds = collectMissionIds(missions.data || missions);
-    if (missionIds.length === 0) {
-      throw directError instanceof Error ? directError : new Error("没有可执行的签到任务");
-    }
-
-    let lastResult: CheckInResult = { checked: false, message: "签到任务已提交" };
-    for (const missionId of missionIds) {
-      const result = await fetchFirstNga([
-        `https://bbs.nga.cn/nuke.php?__lib=mission&__act=checkin_count_add&mid=${missionId}&__output=8`,
-        `https://bbs.nga.cn/nuke.php?__lib=mission&__act=checkin_count_add&mid=${missionId}&raw=3&__output=8`,
-      ]);
-      lastResult = makeCheckInResult(result, "签到任务已提交");
-      if (lastResult.checked) return lastResult;
-    }
-
-    return lastResult;
+    failure = error;
   }
+
+  // A timeout or an unfamiliar acknowledgement may still follow a successful submission.
+  const confirmed = await getCheckInStatus().catch(() => null);
+  if (confirmed?.checked) return { ...confirmed, message: '今日已签到' };
+  throw failure || new Error('未能确认签到结果，请稍后重试');
 }
 
 function parseNotificationMessages(data: any): Message[] {

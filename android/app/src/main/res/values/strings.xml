@@ -4,4 +4,18 @@
     <string name="title_activity_main">N-Reader</string>
     <string name="package_name">com.liven666.nreader</string>
     <string name="custom_url_scheme">com.liven666.nreader</string>
+    <string name="nga_login_title">NGA 官网登录</string>
+    <string name="nga_login_back">返回</string>
+    <string name="nga_login_refresh">刷新登录页</string>
+    <string name="nga_login_done">检查登录状态</string>
+    <string name="nga_login_close">取消登录</string>
+    <string name="nga_login_incomplete">尚未获取到有效登录凭证，请先完成 NGA 登录。</string>
+    <string name="nga_login_unsupported">此跳转暂不支持，请使用 NGA 网页提供的登录方式。</string>
+    <string name="nga_login_network_error">NGA 登录页加载失败，请检查网络后刷新。</string>
+    <string name="nga_login_interrupted">登录已中断，请重新登录。</string>
+    <string name="nga_login_verify_failed">NGA 登录验证未通过，请检查网络或重新登录；原有登录凭证未更改。</string>
+    <string name="nga_session_read_failed">本地登录凭证无法读取，请重新登录。</string>
+    <string name="nga_session_save_failed">登录凭证无法保存，请重试。</string>
+    <string name="nga_logout_failed">退出登录失败，请重试。</string>
+    <string name="nga_login_busy">正在处理登录，请稍候。</string>
 </resources>

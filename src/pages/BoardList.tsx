@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { MOCK_BOARDS } from "../services/mockData";
 import { getFavorBoards, getCachedFavorBoards, toggleFavorBoard, searchThreads, Board, Thread } from "../services/ngaApi";
-import { ChevronRight, Search, Loader2, Star, MessageSquare, Clock, GripVertical, Edit2, Trash2, Plus } from "lucide-react";
+import { ChevronRight, Search, Loader2, Star, MessageSquare, Clock, GripVertical, Edit2, Trash2, Plus, LayoutGrid } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { zhCN } from "date-fns/locale";
 import { SortableList } from "../components/SortableList";
@@ -11,6 +10,7 @@ import { isLoginRequiredError } from "../utils/authErrors";
 import BoardIcon from "../components/BoardIcon";
 import { useSettings, titleFontClasses } from "../contexts/SettingsContext";
 import { decodeNgaText } from "../utils/ngaText";
+import { readHotBoards, saveHotBoards } from "../services/hotBoards";
 
 const SEARCH_HISTORY_KEY = "nreader_search_history";
 const SEARCH_STATE_KEY = "nreader_search_state";
@@ -63,7 +63,13 @@ function readSavedSearchState(query: string): SavedSearchState | null {
   }
 }
 
-export default function BoardList() {
+interface BoardListProps {
+  forumTabs?: React.ReactNode;
+  directoryHref?: string;
+  catalogBoards?: Board[];
+}
+
+export default function BoardList({ forumTabs, directoryHref = '/forums?category=other', catalogBoards = [] }: BoardListProps = {}) {
   const { titleFontSize } = useSettings();
   const initialSearchRef = useRef<{ query: string; state: SavedSearchState | null } | null>(null);
   if (!initialSearchRef.current) {
@@ -90,10 +96,7 @@ export default function BoardList() {
   const searchRequestSeq = useRef(0);
   
   // Hot boards state
-  const [hotBoards, setHotBoards] = useState<Board[]>(() => {
-    const saved = localStorage.getItem('nreader_hot_boards');
-    return saved ? JSON.parse(saved) : MOCK_BOARDS;
-  });
+  const [hotBoards, setHotBoards] = useState<Board[]>(readHotBoards);
   const [isEditingHotBoards, setIsEditingHotBoards] = useState(false);
   const [editingBoard, setEditingBoard] = useState<Board | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -113,7 +116,7 @@ export default function BoardList() {
 
   const trimmedSearchQuery = searchQuery.trim();
   const matchingBoards = trimmedSearchQuery
-    ? Array.from(new Map([...favorBoards, ...hotBoards]
+    ? Array.from(new Map([...favorBoards, ...hotBoards, ...catalogBoards]
       .filter(b => b.name.toLowerCase().includes(trimmedSearchQuery.toLowerCase()))
       .map(b => [b.id, b])).values())
     : [];
@@ -341,21 +344,18 @@ export default function BoardList() {
     } else {
       newBoards = [...hotBoards, board];
     }
-    setHotBoards(newBoards);
-    localStorage.setItem('nreader_hot_boards', JSON.stringify(newBoards));
+    setHotBoards(saveHotBoards(newBoards));
     setShowEditModal(false);
     setEditingBoard(null);
   };
 
   const handleDeleteHotBoard = (id: string) => {
     const newBoards = hotBoards.filter(b => b.id !== id);
-    setHotBoards(newBoards);
-    localStorage.setItem('nreader_hot_boards', JSON.stringify(newBoards));
+    setHotBoards(saveHotBoards(newBoards));
   };
 
   const handleReorderHotBoards = (newBoards: Board[]) => {
-    setHotBoards(newBoards);
-    localStorage.setItem('nreader_hot_boards', JSON.stringify(newBoards));
+    setHotBoards(saveHotBoards(newBoards));
   };
 
   const handleReorderFavorBoards = (newBoards: Board[]) => {
@@ -383,7 +383,10 @@ export default function BoardList() {
         ) : (
           <h1 className="text-xl font-bold tracking-tight">N-Reader</h1>
         )}
-        <button 
+        {!isSearching && !forumTabs && <Link to={directoryHref} aria-label="论坛专区" title="论坛专区" className="ml-auto mr-2 p-2 rounded-md text-gray-600 dark:text-gray-300 hover:bg-[#FDF4D4] dark:hover:bg-zinc-800"><LayoutGrid size={21} /></Link>}
+        <button
+          aria-label={isSearching ? '取消搜索' : '搜索板块或帖子'}
+          title={isSearching ? '取消搜索' : '搜索板块或帖子'}
           onClick={() => {
             if (isSearching) {
               resetSearch();
@@ -396,6 +399,7 @@ export default function BoardList() {
           {isSearching ? <span className="text-sm px-1">取消</span> : <Search className="w-5 h-5" />}
         </button>
       </header>
+      {forumTabs}
 
       <div ref={rootRef} className="reader-scroll p-4 space-y-6">
         {isSearching && trimmedSearchQuery === "" ? (
@@ -544,6 +548,8 @@ export default function BoardList() {
                 <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                   我的收藏
                 </h2>
+                <div className="flex items-center gap-2">
+                  <Link to={directoryHref} aria-label="从论坛专区添加收藏" title="从论坛专区添加收藏" className="flex h-8 w-8 items-center justify-center rounded-md text-amber-600 dark:text-amber-400 hover:bg-[#FDF4D4] dark:hover:bg-zinc-800"><Plus size={18} /></Link>
                 {favorBoards.length > 0 && (
                   <button 
                     onClick={() => setIsEditingFavorBoards(!isEditingFavorBoards)}
@@ -552,6 +558,7 @@ export default function BoardList() {
                     {isEditingFavorBoards ? '完成' : '编辑'}
                   </button>
                 )}
+                </div>
               </div>
               
               {loading ? (
@@ -628,12 +635,15 @@ export default function BoardList() {
             <h2 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
               热门板块
             </h2>
-            <button 
+            <div className="flex items-center gap-2">
+              <Link to={directoryHref} aria-label="从论坛专区添加热门板块" title="从论坛专区添加热门板块" className="flex h-8 w-8 items-center justify-center rounded-md text-amber-600 dark:text-amber-400 hover:bg-[#FDF4D4] dark:hover:bg-zinc-800"><Plus size={18} /></Link>
+            <button
               onClick={() => setIsEditingHotBoards(!isEditingHotBoards)}
               className="text-xs text-amber-600 dark:text-amber-400 font-medium"
             >
               {isEditingHotBoards ? '完成' : '编辑'}
             </button>
+            </div>
           </div>
           <div className="bg-[#FFFDF5] dark:bg-zinc-900 rounded-xl border border-gray-100 dark:border-zinc-800 overflow-hidden divide-y divide-gray-100 dark:divide-zinc-800">
             {isEditingHotBoards ? (
@@ -696,16 +706,13 @@ export default function BoardList() {
               ))
             )}
             {isEditingHotBoards && (
-              <button
-                onClick={() => {
-                  setEditingBoard(null);
-                  setShowEditModal(true);
-                }}
+              <Link
+                to={directoryHref}
                 className="w-full flex items-center justify-center p-4 text-amber-600 dark:text-amber-400 hover:bg-[#FFF9E6] dark:hover:bg-zinc-800/50 transition-colors"
               >
                 <Plus className="w-5 h-5 mr-2" />
                 添加热门板块
-              </button>
+              </Link>
             )}
           </div>
         </section>

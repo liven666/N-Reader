@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Board } from "../services/ngaApi";
+import { normalizeNgaImageUrl } from "../utils/ngaImage";
 
 export function getBoardIconUrl(id: string) {
   return /^[t]?[-]?\d+$/.test(id)
@@ -8,7 +9,7 @@ export function getBoardIconUrl(id: string) {
 }
 
 export default function BoardIcon({ board, className = "w-9 h-9" }: { board: Board; className?: string }) {
-  const src = getBoardIconUrl(board.id);
+  const src = board.icon && /^(?:https?:|\/\/)/.test(board.icon) ? normalizeNgaImageUrl(board.icon) : getBoardIconUrl(board.id);
   const [failedSources, setFailedSources] = useState<string[]>([]);
   const alternate = src ? `https://img4.nga.cn/proxy/cache_attach/ficon/${board.id}u.png` : '';
   const imageSrc = [src, alternate].find(url => url && !failedSources.includes(url));

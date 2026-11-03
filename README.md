@@ -9,24 +9,27 @@ N-Reader 是一个面向移动端体验重构的 NGA 阅读器，目标是把常
 
 ## 下载
 
-当前版本：**v1.0.19 · Build 20**。
+当前版本：**v1.0.21 · Build 22**。
 
-- [下载 Android APK](https://github.com/liven666/N-Reader/releases/download/v1.0.19/N-Reader-v1.0.19-build20-debug.apk)
+- [下载 Android APK](https://github.com/liven666/N-Reader/releases/download/v1.0.21/N-Reader-v1.0.21-build22-debug.apk)
 - [版本更新记录](https://github.com/liven666/N-Reader/releases)
 
 支持 Android 7.0 及以上。当前安装包沿用既有调试签名，可覆盖升级此前同签名的安装版；无需卸载或清除本地凭证。
 
 ## 功能
 
-- UID/CID 登录凭证保存，仅保存在本机。
+- Android 支持 App 内 NGA 官网登录，自动获取并验证 UID/CID；手动导入保留为备用。
+- Android 登录凭证使用系统 Keystore 加密保存，旧版凭证自动迁移；取消或验证失败不替换原账号，退出时清理 NGA 登录 Cookie 与对应网页存储。
 - 板块列表、帖子列表、帖子详情和楼层翻页。
 - NGA 官方板块图标、完整板块名称、板头阅读与子板块勾选。
+- 论坛首页整合“收藏/热门”和 NGA 官方一级分类 Tab；分类内使用列表和可折叠子分组，支持名称与 ID 搜索、刷新、收藏及添加首页热门板块。
 - 子板块入口支持折叠主列表原有的带出帖子，保留顺序并去重。
 - 正文字号、帖子列表标题字号独立设置，支持仅看楼主。
 - 搜索历史保存与删除、搜索结果返回恢复、帖子图片放大查看。
 - 关注、消息、签到、回复等常用论坛操作。
 - NGA BBCode 与 AC 娘表情解析展示，回复时可插入常用表情。
 - 正文和帖子标题中的转义字符自动还原，兼容多重转义与特殊字体项目符号。
+- 支持嵌套和跨行的字号、加粗、引用及列表排版。
 - App 内部浏览器打开 NGA 链接，减少跳出外部浏览器的打断。
 - Android 状态栏与导航栏安全区域适配，统一页面滚动容器。
 
@@ -35,7 +38,7 @@ N-Reader 是一个面向移动端体验重构的 NGA 阅读器，目标是把常
 前端仍然只调用 `src/services/ngaApi.ts`。这个入口会自动选择网络通道：
 
 - 浏览器环境：调用 `/api/nga`，由本地 Express 代理处理 Cookie、GBK、跳转和 NGA 输出解析。
-- Android App：调用 `NgaHttpPlugin`，由 Android 原生代码直接请求 NGA、携带 Cookie、处理 GBK 编解码和跳转。
+- Android App：通过 Capacitor 原生 HTTP 直接请求 NGA，处理 Cookie 和 GBK/UTF-8；官网登录使用独立 WebView，校验身份后再保存凭证。
 
 这样保留了网页开发效率，同时让安装版 App 可以纯客户端运行。
 
@@ -55,6 +58,8 @@ http://localhost:3000
 ```
 
 网页预览仍需要本地代理服务，不能直接静态打开。
+
+网页预览受浏览器跨站隔离限制，无法读取 NGA 官网的登录 Cookie，仍需手动导入 UID/CID；App 内官网登录、验证码和加密存储需在 Android 安装版中测试。登录页只允许 HTTPS 官方域名，不向网页注入原生接口，不读取账号密码，暂不支持需要跳到 QQ、微信等外部应用的第三方登录。
 
 ## Android 安装版
 
@@ -94,9 +99,11 @@ android/app/build/outputs/apk/debug/app-debug.apk
 
 ## 登录
 
-NGA 官方限制第三方客户端直接登录流程。当前需要手动填入：
+Android 安装版可在“我的”中选择“NGA 官网登录”，在 App 内打开官方登录页，完成登录后自动读取并验证 UID/CID。账号密码和验证码由 NGA 官方页面处理，App 不读取账号密码。
+
+网页预览或需要手动导入时，可使用以下凭证：
 
 - `ngaPassportUid`
 - `ngaPassportCid`
 
-Android 安装版会把这两个值保存在本机，并由 App 直连 NGA 使用；不会发送到自建服务器。
+Android 安装版会将凭证加密保存在本机，并由 App 直连 NGA 使用，不会发送到自建服务器。网页预览使用本地存储及本地代理，请勿将开发预览服务暴露到公网。

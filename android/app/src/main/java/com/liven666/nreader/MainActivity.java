@@ -27,6 +27,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(NgaHttpPlugin.class);
         registerPlugin(InternalBrowserPlugin.class);
+        registerPlugin(NgaAuthPlugin.class);
         super.onCreate(savedInstanceState);
         configureSystemInsets();
         configureInternalBrowsing();

@@ -62,14 +62,24 @@ test('expanded groups render the original rows without child pagination', () => 
   assert.doesNotMatch(html, /hidden=""/);
 });
 
-test('empty groups show an empty state without pagination', () => {
+test('shortcuts without original previews remain links without a misleading empty disclosure', () => {
   const html = renderEntry(shortcut, []);
-  assert.match(html, /暂无帖子/);
-  assert.doesNotMatch(html, /加载更多/);
+  assert.match(html, /id="thread-10"[^>]*href="\/board\/200"/);
+  assert.doesNotMatch(html, /<button|role="region"|暂无帖子|加载更多/);
 });
 
 test('collapsed groups hide the original rows without duplicating them', () => {
   const html = renderEntry(shortcut, [child], false);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /role="region"[^>]*hidden=""/);
+  assert.equal(html.match(/id="thread-20"/g)?.length, 1);
+});
+
+test('collection disclosures link to stid and hide same-forum previews', () => {
+  const collection = { ...shortcut, targetBoardId: 't10' };
+  const preview = { ...child, boardId: '100', collectionId: 't10' };
+  const html = renderEntry(collection, [preview], false);
+  assert.match(html, /href="\/board\/t10"/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /role="region"[^>]*hidden=""/);
   assert.equal(html.match(/id="thread-20"/g)?.length, 1);

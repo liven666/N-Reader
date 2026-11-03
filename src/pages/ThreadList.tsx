@@ -30,7 +30,7 @@ export default function ThreadList() {
 
 function BoardThreads({ id }: { id: string; key?: string }) {
   const navigate = useNavigate();
-  const cacheKey = `board_state_v2_${readNgaCredentials().uid || 'guest'}_${id}`;
+  const cacheKey = `board_state_v3_${readNgaCredentials().uid || 'guest'}_${id}`;
   const [initial] = useState(() => readBoardState(cacheKey));
   const [data, setData] = useState<BoardPage | null>(initial?.data || null);
   const [page, setPage] = useState(initial?.page || 1);

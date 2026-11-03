@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { clearNgaRuntimeCache, fetchNga, getBoardPage, getPostsByThread, parseBoardPage, setSubBoardSelected } from '../src/services/ngaApi.ts';
+import { clearNgaRuntimeCache, fetchNga, getBoardPage, getCachedFavorBoards, getFavorBoards, getPostsByThread, parseBoardPage, setSubBoardSelected, toggleFavorBoard } from '../src/services/ngaApi.ts';
 import { getAppRouteForNgaUrl } from '../src/utils/internalLinks.ts';
 import { getBoardIconUrl } from '../src/components/BoardIcon.tsx';
 import { readableBoardHeader } from '../src/components/BoardHeader.tsx';
@@ -52,6 +52,70 @@ test('collection requests use stid, not fid', async () => {
   };
   await getBoardPage('t123');
   assert.equal(getAppRouteForNgaUrl('https://bbs.nga.cn/thread.php?stid=123&fid=1'), '/board/t123');
+});
+
+test('forum favorites keep collections distinct and send stid for collection mutations', async () => {
+  const requests: URL[] = [];
+  globalThis.fetch = async (_input, init) => {
+    requests.push(new URL(JSON.parse(String(init?.body)).url));
+    return Response.json({ data: { 0: [{ fid: -7, name: 'Chat' }, { fid: -7, stid: 123, name: 'Collection' }] } });
+  };
+  assert.deepEqual((await getFavorBoards(true)).map(board => board.id), ['-7', 't123']);
+  await toggleFavorBoard('t123', 'add');
+  await toggleFavorBoard('-7', 'del');
+  assert.equal(requests[1].searchParams.get('stid'), '123');
+  assert.equal(requests[1].searchParams.has('fid'), false);
+  assert.equal(requests[2].searchParams.get('fid'), '-7');
+  assert.equal(requests[2].searchParams.has('stid'), false);
+});
+
+test('an old favorite-list request cannot overwrite the cache after a catalog mutation', async () => {
+  let finish!: (value: Response) => void;
+  globalThis.fetch = async (_input, init) => {
+    const url = new URL(JSON.parse(String(init?.body)).url);
+    return url.searchParams.get('action') === 'get' ? new Promise<Response>(resolve => { finish = resolve; }) : Response.json({ data: { 0: 'ok' } });
+  };
+  const previous = getFavorBoards(true);
+  await toggleFavorBoard('510569', 'add');
+  finish(Response.json({ data: { 0: [{ fid: -7, name: 'Old' }] } }));
+  await previous;
+  assert.equal(getCachedFavorBoards(), null);
+  globalThis.fetch = async () => Response.json({ data: { 0: [{ fid: 510569, name: 'New' }] } });
+  assert.deepEqual((await getFavorBoards()).map(board => board.id), ['510569']);
+});
+
+test('packed collection membership survives parsing without reordering the upstream rows', () => {
+  const misc = (kind: number, id: number) => {
+    const bytes = Buffer.alloc(5);
+    bytes[0] = kind;
+    bytes.writeUInt32BE(id, 1);
+    return bytes.toString('base64');
+  };
+  const result = parseBoardPage({ __T: [
+    { tid: 123, fid: 100, subject: 'Collection', type: 32768, topic_misc: '~' },
+    { tid: 124, fid: 100, subject: 'Preview', topic_misc: misc(2, 123) },
+    { tid: 125, fid: 100, subject: 'Main', topic_misc: '~1' },
+    { tid: 126, fid: 100, subject: 'Other collection', topic_misc: misc(2, 456) },
+    { tid: 127, fid: 100, subject: 'Forum mirror', type: 2097152, topic_misc: misc(3, 200) },
+  ] }, '100', 1);
+  assert.deepEqual(result.threads.map(thread => thread.id), ['123', '124', '125', '126', '127']);
+  assert.equal(result.threads[1].collectionId, 't123');
+  assert.equal(result.threads[1].boardId, '100');
+  assert.equal(result.threads[3].collectionId, 't456');
+  assert.equal(result.threads[4].targetBoardId, '200');
+});
+
+test('unpacked collection metadata and negative forum mirrors remain supported', () => {
+  const result = parseBoardPage({ __T: [
+    { tid: 123, fid: 100, subject: 'Collection', type: 32768 },
+    { tid: 124, fid: 100, subject: 'Bold red preview', topic_misc_var: { 1: 33, 2: '123' } },
+    { tid: 125, fid: 100, subject: 'Forum mirror', type: 2097152, topic_misc_var: { 1: 32, 3: -7 } },
+    { tid: 126, fid: 100, subject: 'Invalid metadata', topic_misc_var: { 2: 'bad' } },
+  ] }, '100', 1);
+  assert.equal(result.threads[1].collectionId, 't123');
+  assert.equal(result.threads[1].targetBoardId, undefined);
+  assert.equal(result.threads[2].targetBoardId, '-7');
+  assert.equal(result.threads[3].collectionId, undefined);
 });
 
 test('subforum toggles use NGA allow/block operations in both directions', async () => {

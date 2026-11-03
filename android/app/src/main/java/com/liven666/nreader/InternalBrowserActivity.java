@@ -173,9 +173,9 @@ public class InternalBrowserActivity extends Activity {
         };
 
         for (String cookieUrl : urls) {
-            cookieManager.setCookie(cookieUrl, "ngaPassportUid=" + safeUid + "; Path=/");
-            cookieManager.setCookie(cookieUrl, "ngaPassportCid=" + safeCid + "; Path=/");
-            cookieManager.setCookie(cookieUrl, "guestJs=" + guestJs + "; Path=/");
+            cookieManager.setCookie(cookieUrl, "ngaPassportUid=" + safeUid + "; Path=/; Secure");
+            cookieManager.setCookie(cookieUrl, "ngaPassportCid=" + safeCid + "; Path=/; Secure; HttpOnly");
+            cookieManager.setCookie(cookieUrl, "guestJs=" + guestJs + "; Path=/; Secure");
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {

@@ -1,8 +1,9 @@
 import { Home, MessageSquare, Bell, User } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "../../lib/utils";
 
 export default function BottomNav() {
+  const { pathname } = useLocation();
   const navItems = [
     { icon: Home, label: "板块", path: "/" },
     { icon: MessageSquare, label: "关注", path: "/following" },
@@ -19,7 +20,7 @@ export default function BottomNav() {
           className={({ isActive }) =>
             cn(
               "flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors",
-              isActive
+              isActive || (item.path === '/' && pathname === '/forums')
                 ? "text-amber-600 dark:text-amber-400"
                 : "text-gray-500 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300"
             )

@@ -69,3 +69,34 @@ test('an entry pointing at the current board does not group its own posts', () =
   const self = { ...help, targetBoardId: '100' };
   assert.deepEqual(groupBoardThreads([self, main], '100').map(group => group.children.length), [0, 0]);
 });
+
+test('collections group their own adjacent previews even when fid remains the parent forum', () => {
+  const collection = { ...post('123'), targetBoardId: 't123' };
+  const first = { ...post('collection1'), collectionId: 't123' };
+  const second = { ...post('collection2'), collectionId: 't123' };
+  const other = { ...post('otherCollection'), collectionId: 't456' };
+  const groups = groupBoardThreads([collection, first, second, main, other], '100');
+  assert.deepEqual(groups[0].children.map(thread => thread.id), ['collection1', 'collection2']);
+  assert.deepEqual(groups.map(group => group.thread.id), ['123', 'main', 'otherCollection']);
+});
+
+test('collection previews retain their grouping and deduplication across pages', () => {
+  const collection = { ...post('123'), targetBoardId: 't123' };
+  const first = { ...post('collection1'), collectionId: 't123' };
+  const second = { ...post('collection2'), collectionId: 't123' };
+  const merged = appendBoardThreads([collection, first], [collection, first, second, main]);
+  const groups = groupBoardThreads(merged.threads, '100');
+  assert.deepEqual(groups[0].children.map(thread => thread.id), ['collection1', 'collection2']);
+  assert.deepEqual(flattenIds(merged.threads), ['123', 'collection1', 'collection2', 'main']);
+});
+
+test('another collection or a main-board post ends a collection preview group', () => {
+  const collection = { ...post('123'), targetBoardId: 't123' };
+  const first = { ...post('collection1'), collectionId: 't123' };
+  const later = { ...post('collection2'), collectionId: 't123' };
+  for (const boundary of [main, { ...post('other'), collectionId: 't456' }, post('unknown')]) {
+    const groups = groupBoardThreads([collection, first, boundary, later], '100');
+    assert.deepEqual(groups[0].children.map(thread => thread.id), ['collection1']);
+    assert.deepEqual(groups.map(group => group.thread.id), ['123', boundary.id, 'collection2']);
+  }
+});

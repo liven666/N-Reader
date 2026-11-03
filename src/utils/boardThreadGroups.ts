@@ -23,7 +23,9 @@ export function groupBoardThreads(threads: Thread[], boardId: string): BoardThre
       continue;
     }
     // Only consecutive posts belonging to this shortcut are part of its disclosure.
-    if (thread.targetBoardId || thread.boardId !== active?.thread.targetBoardId) active = undefined;
+    const target = active?.thread.targetBoardId;
+    const belongsToGroup = target?.startsWith('t') ? thread.collectionId === target : thread.boardId === target;
+    if (thread.targetBoardId || !belongsToGroup) active = undefined;
     if (seen.has(thread.id)) continue;
     seen.add(thread.id);
     if (active) active.children.push(thread);

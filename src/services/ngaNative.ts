@@ -1,5 +1,7 @@
-import { Capacitor, CapacitorCookies, CapacitorHttp } from "@capacitor/core";
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { parseNgaPayload } from "./ngaResponseParser";
+import { getNgaRequestHeaders } from "./ngaRequestHeaders";
+import { syncNgaBrowserCookies } from './ngaCredentials';
 
 type NgaMethod = "GET" | "POST";
 
@@ -22,6 +24,7 @@ export async function fetchNgaNative(
   cid: string | null
 ) {
   const headers: Record<string, string> = {
+    ...getNgaRequestHeaders(url),
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
@@ -32,14 +35,17 @@ export async function fetchNgaNative(
 
   if (uid && cid) {
     headers["Cookie"] = `ngaPassportUid=${uid}; ngaPassportCid=${cid}`;
-    await Promise.allSettled([
-      CapacitorCookies.setCookie({ url: "https://bbs.nga.cn", key: "ngaPassportUid", value: uid }),
-      CapacitorCookies.setCookie({ url: "https://bbs.nga.cn", key: "ngaPassportCid", value: cid }),
-      CapacitorCookies.setCookie({ url: "https://bbs.nga.cn", key: "guestJs", value: String(Math.floor(Date.now() / 1000)) }),
-    ]);
+    await syncNgaBrowserCookies({ uid, cid }).catch(() => { /* Explicit request cookies remain available if browser synchronization fails. */ });
   }
 
   let requestBody: string | undefined;
+  if (method === "POST") {
+    // Capacitor sends UTF-8 forms; NGA otherwise interprets input as GBK.
+    const requestUrl = new URL(url);
+    requestUrl.searchParams.set("__inchst", "UTF8");
+    url = requestUrl.toString();
+    headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8";
+  }
   if (method === "POST" && postData) {
     if (typeof postData === "string") {
       requestBody = postData;
@@ -54,7 +60,6 @@ export async function fetchNgaNative(
     } else {
       requestBody = String(postData);
     }
-    headers["Content-Type"] = "application/x-www-form-urlencoded";
   }
 
   const response = await CapacitorHttp.request({

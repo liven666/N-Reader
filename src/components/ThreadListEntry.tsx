@@ -27,7 +27,7 @@ export default function ThreadListEntry({ thread, groupedThreads, expanded = tru
   const { titleFontSize } = useSettings();
   const panelId = useId();
   const boardId = thread.targetBoardId;
-  const canExpand = !!boardId && groupedThreads !== undefined;
+  const canExpand = !!boardId && !!groupedThreads?.length;
   const rowId = `thread-${thread.id}`;
   const title = decodeNgaText(thread.title);
 
@@ -70,7 +70,6 @@ export default function ThreadListEntry({ thread, groupedThreads, expanded = tru
           onNavigate={onNavigate}
         />)}
       </div>
-      {groupedThreads.length === 0 && <p className="p-4 text-sm text-gray-500">暂无帖子</p>}
     </div>
   </div>;
 }

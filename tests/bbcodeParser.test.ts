@@ -50,3 +50,49 @@ test('escaped HTML line breaks remain literal while NGA line breaks still split 
   assert.match(html, /literal &lt;br&gt;<\/p>/);
   assert.equal(html.match(/<p /g)?.length, 3);
 });
+
+test('size tags still render when they wrap bold text and several lines', () => {
+  const html = render('[size=130%][b]First question[/b]\nSecond line[/size]');
+  assert.match(html, /font-size:130%/);
+  assert.match(html, /<strong[^>]*>First question<\/strong>/);
+  assert.ok(html.includes('Second line'));
+  assert.doesNotMatch(html, /\[\/?(?:size|b)\b/);
+});
+
+test('NGA lists render implicit items, nested markup and paragraphs after the list', () => {
+  const html = render('[list][*]Europe [b]18:00[/b]\n[*]America [size=130%]13:00[/size][*]Korea[/list]\nAfter');
+  assert.match(html, /<ul\b/);
+  assert.equal(html.match(/<li\b/g)?.length, 3);
+  assert.match(html, /<strong[^>]*>18:00<\/strong>/);
+  assert.match(html, /font-size:130%/);
+  assert.ok(html.indexOf('</ul>') < html.indexOf('After'));
+  assert.doesNotMatch(html, /\[(?:\/?list|\*)\]/);
+});
+
+test('ordered and nested lists stay inside their parent list items', () => {
+  const html = render('[list=1][*]One[list][*]Child A[*]Child B[/list][*]Two[/list]');
+  assert.equal(html.match(/<ol\b/g)?.length, 1);
+  assert.equal(html.match(/<ul\b/g)?.length, 1);
+  assert.equal(html.match(/<li\b/g)?.length, 4);
+  assert.doesNotMatch(html, /\[\/?list|\[\*\]/);
+});
+
+test('case-insensitive tags, alignment and nested quotes render without literal BBCode', () => {
+  const html = render('[QUOTE][quote][B]Inner[/B][/quote][size=130%][align=center]Outer[/align][/size][/QUOTE]');
+  assert.equal(html.match(/<blockquote\b/g)?.length, 2);
+  assert.match(html, /text-align:center/);
+  assert.doesNotMatch(html, /\[\/?(?:quote|size|align|b)\b/i);
+});
+
+test('unclosed formatting does not swallow later text and unsafe URLs remain inert', () => {
+  const html = render('[b]Unclosed\nstill visible [url=javascript:alert(1)]bad[/url]');
+  assert.ok(html.includes('Unclosed') && html.includes('still visible') && html.includes('bad'));
+  assert.doesNotMatch(html, /href="(?:javascript|data):/i);
+});
+
+test('code examples keep their literal BBCode and standalone list markers remain readable', () => {
+  const code = render('[code][b]literal[/b]\n[url=https://example.com]example[/url][/code]');
+  assert.match(code, /<pre[^>]*>\[b\]literal\[\/b\]/);
+  assert.doesNotMatch(code, /<strong|<a\b/);
+  assert.ok(render('[*]Loose item').includes('\u2022 '));
+});
