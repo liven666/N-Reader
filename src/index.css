@@ -26,3 +26,42 @@ body,
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+@layer base {
+  body {
+    background: #f2f3f5;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #09090b; color-scheme: dark; }
+  }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid #d97706; outline-offset: -2px; }
+}
+
+@layer components {
+  .reader-shell { max-width: 44rem; }
+  .reader-scroll { overflow-wrap: anywhere; scrollbar-width: thin; }
+  .reader-page { @apply flex h-full min-h-0 flex-col overflow-hidden bg-[#fffdf6] dark:bg-zinc-900; }
+  .reader-bar { @apply flex min-h-14 shrink-0 items-center gap-2 border-b border-stone-200/80 px-3 py-1 dark:border-zinc-800; }
+  .reader-icon, .post-action { @apply inline-flex h-11 shrink-0 items-center justify-center rounded-md text-zinc-600 hover:bg-amber-100/50 active:bg-amber-100 disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800; }
+  .reader-icon { @apply w-11; }
+  .post-action { @apply min-w-11 gap-1.5 whitespace-nowrap px-2; }
+  .reader-section { @apply flex min-h-12 items-center gap-2 bg-[#f9f6e9] pl-4 pr-2 text-sm font-semibold text-zinc-700 dark:bg-zinc-950 dark:text-zinc-300; }
+  .reader-action { @apply inline-flex min-h-10 items-center justify-center gap-1.5 px-2 text-sm font-medium text-amber-700 disabled:opacity-50 dark:text-amber-400; }
+  .reader-list { @apply divide-y divide-stone-200/65 dark:divide-zinc-800; }
+  .reader-note { @apply px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400; }
+  .reader-input { @apply flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-sm text-zinc-500 focus-within:border-amber-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400; }
+  .reader-input input { @apply h-10 min-w-0 flex-1 appearance-none bg-transparent text-base text-zinc-900 outline-none placeholder:text-sm dark:text-zinc-100; }
+  .reader-input input::-webkit-search-cancel-button { display: none; }
+  .reader-tabs { @apply flex shrink-0 overflow-x-auto border-b border-stone-200 px-2 dark:border-zinc-800; scrollbar-width: none; }
+  .reader-tabs::-webkit-scrollbar { display: none; }
+  .reader-tab { @apply relative flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium text-zinc-500 dark:text-zinc-400; }
+  .reader-tab[aria-selected="true"], .reader-tab[aria-pressed="true"] { @apply font-semibold text-amber-800 dark:text-amber-400; }
+  .reader-tab[aria-selected="true"]::after, .reader-tab[aria-pressed="true"]::after {
+    content: ''; position: absolute; inset: auto 12px 0; height: 3px; border-radius: 2px; background: #e49113;
+  }
+  .reader-toast { @apply absolute inset-x-4 bottom-4 z-30 mx-auto flex max-w-md items-center gap-2 rounded-lg bg-zinc-800 px-4 py-3 text-sm text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900; }
+}

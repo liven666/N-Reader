@@ -3,11 +3,15 @@ import JSON5 from "json5";
 export function parseNgaPayload(raw: string): any {
   let cleanStr = raw.trim();
 
-  cleanStr = cleanStr.replace(/^(window\.|var\s+)?script_muti_get_var_store=/, "");
+  if (/^(?:<!doctype\s+html|<html|<head|<body)/i.test(cleanStr)) {
+    throw new Error('NGA 返回了网页而不是接口数据');
+  }
+  cleanStr = cleanStr.replace(/^(window\.|var\s+)?script_muti_get_var_store\s*=\s*/, "");
   if (cleanStr.endsWith(";")) {
     cleanStr = cleanStr.slice(0, -1);
   }
 
+  try { return JSON.parse(cleanStr); } catch { /* Legacy responses also allow JS literals. */ }
   cleanStr = cleanStr.replace(/[\u0000-\u001F]/g, (char) => {
     if (char === "\t") return "\\t";
     if (char === "\n") return "\\n";

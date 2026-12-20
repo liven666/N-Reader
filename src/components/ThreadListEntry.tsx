@@ -30,6 +30,7 @@ export default function ThreadListEntry({ thread, groupedThreads, expanded = tru
   const canExpand = !!boardId && !!groupedThreads?.length;
   const rowId = `thread-${thread.id}`;
   const title = decodeNgaText(thread.title);
+  const time = new Date(thread.createdAt);
 
   const summary = <>
     <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 break-words`}>
@@ -38,7 +39,7 @@ export default function ThreadListEntry({ thread, groupedThreads, expanded = tru
     </h2>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
       <span className="break-all">{thread.author}</span>
-      <span className="inline-flex items-center gap-1"><Clock size={14} />{formatDistanceToNow(new Date(thread.createdAt), { addSuffix: true, locale: zhCN })}</span>
+      {Number.isFinite(time.getTime()) && <span className="inline-flex items-center gap-1"><Clock size={14} />{formatDistanceToNow(time, { addSuffix: true, locale: zhCN })}</span>}
       <span className="inline-flex items-center gap-1 ml-auto"><MessageSquare size={14} />{thread.replyCount}</span>
     </div>
   </>;

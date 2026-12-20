@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { getBoard } from "../services/mockData";
+import { DEFAULT_BOARDS } from "../services/hotBoards";
 import { getBoardPage, BoardPage } from "../services/ngaApi";
-import { readNgaCredentials } from "../services/ngaCredentials";
+import { activeNgaUser } from "../services/ngaCredentials";
 import { ArrowLeft, Loader2, RefreshCw, Info } from "lucide-react";
-import { isLoginRequiredError } from "../utils/authErrors";
+import { LoadError } from '../components/ReaderFeedback';
 import ThreadListEntry, { type SubBoardExpansions } from "../components/ThreadListEntry";
 import { appendBoardThreads, groupBoardThreads } from "../utils/boardThreadGroups";
+import { boardKeys, readBoardView, saveView } from '../services/viewState';
 
 interface BoardState {
   data: BoardPage;
@@ -16,13 +17,6 @@ interface BoardState {
   updatedAt: number;
 }
 
-function readBoardState(key: string): BoardState | null {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
-    return saved?.data?.subBoards && Date.now() - saved.updatedAt < 300000 ? saved : null;
-  } catch { return null; }
-}
-
 export default function ThreadList() {
   const { id } = useParams<{ id: string }>();
   return id ? <BoardThreads key={id} id={id} /> : <div className="p-8 text-center">板块不存在</div>;
@@ -30,8 +24,8 @@ export default function ThreadList() {
 
 function BoardThreads({ id }: { id: string; key?: string }) {
   const navigate = useNavigate();
-  const cacheKey = `board_state_v3_${readNgaCredentials().uid || 'guest'}_${id}`;
-  const [initial] = useState(() => readBoardState(cacheKey));
+  const { list: cacheKey, info: infoKey } = boardKeys(activeNgaUser(), id);
+  const [initial] = useState(() => readBoardView<BoardState>(cacheKey));
   const [data, setData] = useState<BoardPage | null>(initial?.data || null);
   const [page, setPage] = useState(initial?.page || 1);
   const [expansions, setExpansions] = useState<SubBoardExpansions>(initial?.expansions || {});
@@ -48,26 +42,21 @@ function BoardThreads({ id }: { id: string; key?: string }) {
   const saveState = () => {
     const snapshot = snapshotRef.current;
     if (!snapshot.data) return;
-    try {
-      sessionStorage.setItem(cacheKey, JSON.stringify({
-        ...snapshot, scrollTop: scrollRef.current?.scrollTop || 0, updatedAt: Date.now(),
-      }));
-    } catch { /* Storage limits must not block navigation. */ }
+    saveView(cacheKey, { ...snapshot, scrollTop: scrollRef.current?.scrollTop || 0, updatedAt: Date.now() });
   };
 
-  const refresh = async () => {
+  const refresh = async (force = true) => {
     const request = ++requestSeq.current;
     moreInFlight.current = false;
     setLoadingMore(false);
     setLoading(true);
-    setExpansions({});
     setError('');
     setMoreError('');
-    sessionStorage.removeItem(cacheKey);
-    sessionStorage.removeItem(`board_info_${readNgaCredentials().uid || 'guest'}_${id}`);
     try {
-      const next = await getBoardPage(id, 1, true);
+      const next = await getBoardPage(id, 1, force);
       if (request !== requestSeq.current) return;
+      if (force) saveView(infoKey, null);
+      saveView(cacheKey, null);
       setData(next);
       setPage(1);
       if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -79,7 +68,7 @@ function BoardThreads({ id }: { id: string; key?: string }) {
   };
 
   useEffect(() => {
-    if (!initial) void refresh();
+    if (!initial) void refresh(false);
     return () => { requestSeq.current++; };
   }, []);
 
@@ -118,25 +107,22 @@ function BoardThreads({ id }: { id: string; key?: string }) {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
     if (!moreError && scrollHeight - scrollTop <= clientHeight * 1.5) void loadMore();
   };
-  const boardName = data?.board.name || getBoard(id)?.name || '板块详情';
-  const groups = groupBoardThreads(data?.threads || [], id);
+  const boardName = data?.board.name || DEFAULT_BOARDS.find(board => board.id === id)?.name || '板块详情';
+  const groups = useMemo(() => groupBoardThreads(data?.threads || [], id), [data, id]);
 
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[#FFF9E6] dark:bg-zinc-950">
-      <header className="shrink-0 z-10 bg-[#FFFDF5] dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 px-3 py-2 flex items-center gap-2">
-        <button aria-label="返回" title="返回" onClick={() => navigate(-1)} className="p-2 shrink-0"><ArrowLeft size={20} /></button>
+    <div className="reader-page">
+      <header className="reader-bar">
+        <button aria-label="返回" title="返回" onClick={() => window.history.state?.idx > 0 ? navigate(-1) : navigate('/', {replace:true})} className="reader-icon"><ArrowLeft size={20} /></button>
         <h1 className="flex-1 min-w-0 text-base font-bold break-words leading-snug">{boardName}</h1>
-        <Link to={`/board/${id}/info`} onClick={saveState} aria-label="板块信息" title="板块信息" className="p-2 shrink-0 rounded-md hover:bg-[#FDF4D4] dark:hover:bg-zinc-800"><Info size={20} /></Link>
-        <button aria-label="刷新板块" title="刷新板块" onClick={() => void refresh()} disabled={loading} className="p-2 shrink-0 disabled:opacity-50"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
+        <Link to={`/board/${id}/info`} onClick={saveState} aria-label="板块信息" title="板块信息" className="reader-icon"><Info size={20} /></Link>
+        <button aria-label="刷新板块" title="刷新板块" onClick={() => void refresh()} disabled={loading} className="reader-icon"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
       </header>
       <div ref={scrollRef} className="reader-scroll" onScroll={handleScroll}>
-        {loading ? <div role="status" className="flex justify-center p-12"><Loader2 className="w-8 h-8 animate-spin text-amber-500" /></div> : error ? (
-          <div className="p-8 text-center text-sm space-y-4">
-            <p role="alert" className="text-red-600">加载失败: {error}</p>
-            {isLoginRequiredError(error) ? <Link to="/profile" className="text-amber-700 underline">去登录</Link> : <button onClick={() => void refresh()} className="text-amber-700 underline">重试</button>}
-          </div>
-        ) : data && <>
-          <div className="divide-y divide-gray-100 dark:divide-zinc-800/50">
+        {loading && !data && <div role="status" className="flex justify-center p-12"><Loader2 className="w-8 h-8 animate-spin text-amber-500" /></div>}
+        {error && <LoadError error={error} retry={() => void refresh()} />}
+        {data && <>
+          <div className="reader-list">
             {groups.map(({ thread, children }) => {
               const expansion = expansions[thread.id];
               const expanded = expansion && expansion.boardId === thread.targetBoardId ? expansion.expanded : true;

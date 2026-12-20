@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { clearNgaRuntimeCache } from '../services/ngaApi';
+import { clearReaderViews } from '../services/viewState';
 
 const AuthContext = createContext<{ revision: number; accountChanged: () => void } | null>(null);
 
@@ -7,7 +8,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [revision, setRevision] = useState(0);
   const accountChanged = () => {
     clearNgaRuntimeCache();
-    try { sessionStorage.removeItem('nreader_search_state'); } catch { /* A cache failure must not undo a completed login. */ }
+    clearReaderViews({ includeDrafts: true });
     setRevision(value => value + 1);
   };
   return <AuthContext.Provider value={{ revision, accountChanged }}>{children}</AuthContext.Provider>;

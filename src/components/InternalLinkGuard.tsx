@@ -38,8 +38,9 @@ export default function InternalLinkGuard() {
       void openInInternalBrowser(url.toString());
     };
 
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
+    // Let Router links save scroll/state and handle their own navigation first.
+    document.addEventListener("click", handleClick);
+    return () => document.removeEventListener("click", handleClick);
   }, [navigate]);
 
   return null;

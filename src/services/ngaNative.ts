@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { parseNgaPayload } from "./ngaResponseParser";
-import { getNgaRequestHeaders } from "./ngaRequestHeaders";
+import { getNgaRequestHeaders, isNgaForumUrl } from "./ngaRequestHeaders";
 import { syncNgaBrowserCookies } from './ngaCredentials';
 
 type NgaMethod = "GET" | "POST";
@@ -33,7 +33,7 @@ export async function fetchNgaNative(
     "Referer": "https://bbs.nga.cn/",
   };
 
-  if (uid && cid) {
+  if (uid && cid && isNgaForumUrl(new URL(url))) {
     headers["Cookie"] = `ngaPassportUid=${uid}; ngaPassportCid=${cid}`;
     await syncNgaBrowserCookies({ uid, cid }).catch(() => { /* Explicit request cookies remain available if browser synchronization fails. */ });
   }
@@ -75,12 +75,12 @@ export async function fetchNgaNative(
 
   try {
     data = parseNgaPayload(decodeNgaResponse(response.data, url));
-  } catch (error: any) {
-    throw new Error(error?.message || "Failed to parse NGA response");
+  } catch {
+    throw new Error(method === 'POST' ? '未能确认请求结果，请刷新后核对' : 'NGA 返回内容异常，请稍后重试');
   }
 
   if (response.status < 200 || response.status >= 300) {
-    throw new Error(getNgaError(data, `NGA request failed with status ${response.status}`));
+    throw new Error(getNgaError(data, `NGA 请求失败（${response.status}）`));
   }
 
   return data;

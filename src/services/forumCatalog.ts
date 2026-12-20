@@ -99,14 +99,30 @@ export function getCachedForumCatalog(): ForumCatalog | null {
   }
 }
 
+let pendingCatalog: Promise<ForumCatalog> | null = null;
+
+export function clearForumCatalog() {
+  pendingCatalog = null;
+  localStorage.removeItem(CATALOG_KEY);
+}
+
 export async function getForumCatalog(forceRefresh = false): Promise<ForumCatalog> {
+  if (pendingCatalog && !forceRefresh) return pendingCatalog;
   const cached = getCachedForumCatalog();
   if (!forceRefresh && cached && Date.now() - cached.updatedAt < CATALOG_TTL) return cached;
   // Public directory requests must never send the user's NGA credentials to the CDN.
-  const payload = await fetchNga(`${CATALOG_URL}?v=${Date.now()}`, 'GET', undefined, true, true);
-  const catalog = { categories: parseForumCatalog(payload), updatedAt: Date.now() };
-  try { localStorage.setItem(CATALOG_KEY, JSON.stringify(catalog)); } catch { /* Browsing works without persistent cache. */ }
-  return catalog;
+  const task = fetchNga(`${CATALOG_URL}?v=${Date.now()}`, 'GET', undefined, true, true)
+    .then(payload => ({ categories: parseForumCatalog(payload), updatedAt: Date.now() }));
+  pendingCatalog = task;
+  try {
+    const catalog = await task;
+    if (pendingCatalog === task) {
+      try { localStorage.setItem(CATALOG_KEY, JSON.stringify(catalog)); } catch { /* The directory also works without storage. */ }
+    }
+    return catalog;
+  } finally {
+    if (pendingCatalog === task) pendingCatalog = null;
+  }
 }
 
 export function filterForumCatalog(categories: ForumCategory[], query: string, categoryId = 'all', favoriteIds?: Set<string>): ForumSection[] {
@@ -117,8 +133,10 @@ export function filterForumCatalog(categories: ForumCategory[], query: string, c
     return category.sections.flatMap(section => {
       const boards = section.boards.filter(board => {
         if (seen.has(board.id)) return false;
-        const searchable = [board.id, board.name, board.description, ...board.aliases, category.name, section.name].join(' ').toLocaleLowerCase();
-        if (terms.length ? !terms.every(term => searchable.includes(term)) : categoryId === 'favorites' && !favoriteIds?.has(board.id)) return false;
+        if (terms.length) {
+          const searchable = [board.id, board.name, board.description, ...board.aliases, category.name, section.name].join(' ').toLocaleLowerCase();
+          if (!terms.every(term => searchable.includes(term))) return false;
+        } else if (categoryId === 'favorites' && !favoriteIds?.has(board.id)) return false;
         seen.add(board.id);
         return true;
       });

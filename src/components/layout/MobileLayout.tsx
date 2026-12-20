@@ -1,15 +1,17 @@
-import { Outlet } from "react-router-dom";
-import BottomNav from "./BottomNav";
+import { Outlet, useLocation } from 'react-router-dom';
+import BottomNav from './BottomNav';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function MobileLayout() {
   const { revision } = useAuth();
+  const { pathname } = useLocation();
+  const reading = pathname.startsWith('/thread/');
   return (
-    <div className="flex flex-col h-full bg-[#FDF4D4] dark:bg-zinc-950 text-[#333333] dark:text-gray-100 overflow-hidden font-sans">
-      <main key={revision} className="flex-1 min-h-0 overflow-hidden pb-16 w-full max-w-md mx-auto relative shadow-xl bg-[#FFFCEF] dark:bg-zinc-900 safe-top">
+    <div className="reader-shell mx-auto flex h-full min-w-0 flex-col overflow-hidden bg-[#fffdf6] text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
+      <main key={revision} className="safe-top relative min-h-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
-      <BottomNav />
+      {!reading && <BottomNav />}
     </div>
   );
 }

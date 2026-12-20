@@ -1,644 +1,196 @@
-import React, { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { checkIn, getPostsByThread, toggleFavorThread, votePost, replyPost, Post } from "../services/ngaApi";
-import { ArrowLeft, ThumbsUp, ThumbsDown, MessageSquareReply, Share2, Bookmark, BookmarkCheck, Loader2, X, Send, Smile } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import { zhCN } from "date-fns/locale";
-import PostContent from "../components/PostContent";
-import { useSettings } from "../contexts/SettingsContext";
-import { cn } from "../lib/utils";
-import { isLoginRequiredError } from "../utils/authErrors";
-import { openInInternalBrowser } from "../utils/internalLinks";
-import { NgaSmileGroupKey, ngaSmileGroups } from "../utils/acEmoticons";
-import ImageViewer from "../components/ImageViewer";
-import NgaImage from "../components/NgaImage";
-import { decodeNgaText } from "../utils/ngaText";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Bookmark, BookmarkCheck, ChevronsUp, FileText, Loader2, PencilLine, Share2 } from 'lucide-react';
+import { checkIn, replyPost, toggleFavorThread, votePost, type Post } from '../services/ngaApi';
+import { activeNgaUser } from '../services/ngaCredentials';
+import { bookmarkKnown, draftKey, updateBookmark } from '../services/readerState';
+import { readView, saveView } from '../services/viewState';
+import { useThreadReader } from '../hooks/useThreadReader';
+import { openInInternalBrowser } from '../utils/internalLinks';
+import { decodeNgaText } from '../utils/ngaText';
+import { LoadError, useNotice } from '../components/ReaderFeedback';
+import ImageViewer from '../components/ImageViewer';
+import ReaderPost from '../components/ReaderPost';
+import ReplyComposer from '../components/ReplyComposer';
+import PagePicker from '../components/PagePicker';
+
+type Sheet = { type: 'pages' } | { type: 'reply'; target?: Pick<Post, 'id' | 'floor' | 'author'> };
 
 export default function ThreadDetail() {
-  const { id } = useParams<{ id: string }>();
-  return <ThreadReader key={id} id={id} />;
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const page = Number(params.get('page'));
+  const initialPage = Number.isSafeInteger(page) && page > 0 ? page : 1;
+  const target = params.get('pid');
+  return id && <ThreadReader key={`${id}:${initialPage}:${target}`} id={id} initialPage={initialPage} target={target} />;
 }
 
-function ThreadReader({ id }: { id?: string; key?: string }) {
+function ThreadReader({ id, initialPage, target }: { key?: string; id: string; initialPage: number; target: string | null }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const { fontSize, lineHeight } = useSettings();
-  const initialPage = Math.max(1, Number(searchParams.get("page") || "1") || 1);
-  const targetPid = searchParams.get("pid");
-  
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [threadTitle, setThreadTitle] = useState("");
-  const [replyCount, setReplyCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [originalAuthorId, setOriginalAuthorId] = useState('');
-  const [onlyAuthor, setOnlyAuthor] = useState(false);
-  const canFilterAuthor = /^[1-9]\d*$/.test(originalAuthorId);
-  const requestSeq = useRef(0);
-  const moreInFlight = useRef(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  
-  const [isSaved, setIsSaved] = useState(false);
+  const location = useLocation();
+  const [uid] = useState(activeNgaUser);
+  const [entryKey] = useState(() => location.state?.readerKey || location.key);
+  const sheet = location.state?.readerSheet as Sheet | undefined;
+  const [image, setImage] = useState<string | null>(null);
+  const [saved, setSaved] = useState(() => bookmarkKnown(uid, id));
   const [saving, setSaving] = useState(false);
-
-  // Reply state
-  const [isReplying, setIsReplying] = useState(false);
-  const [replyContent, setReplyContent] = useState("");
-  const [replyToPid, setReplyToPid] = useState<string | undefined>(undefined);
-  const [submittingReply, setSubmittingReply] = useState(false);
-  const [showSmilePanel, setShowSmilePanel] = useState(false);
-  const [activeSmileGroup, setActiveSmileGroup] = useState<NgaSmileGroupKey>("ac");
-  const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  // Pagination state
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  // Image Viewer
-  const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
-  const autoFallbackKeyRef = useRef<string | null>(null);
-  const positionedPostRef = useRef<string | null>(null);
-
-  const getOriginalThreadUrl = (pageToOpen = initialPage) => {
-    const params = new URLSearchParams({ tid: id || "" });
-    if (pageToOpen > 1) params.set("page", String(pageToOpen));
-    if (targetPid) params.set("pid", targetPid);
-    if (onlyAuthor && originalAuthorId) {
-      params.set('authorid', originalAuthorId);
-      params.delete('pid');
-    }
-    return `https://bbs.nga.cn/read.php?${params.toString()}`;
-  };
-
-  const openOriginalThread = (pageToOpen = initialPage) =>
-    openInInternalBrowser(getOriginalThreadUrl(pageToOpen));
-
-  const leaveFailedThread = () => {
-    const historyIndex = Number(window.history.state?.idx || 0);
-    if (historyIndex > 0) {
-      navigate(-1);
-    } else {
-      navigate("/", { replace: true });
-    }
-  };
-
-  const openOriginalAfterFailure = async (message: string, pageToOpen: number) => {
-    const fallbackKey = `${id}:${pageToOpen}:${targetPid || ""}:${onlyAuthor}`;
-    if (autoFallbackKeyRef.current === fallbackKey) return;
-
-    autoFallbackKeyRef.current = fallbackKey;
-    setLoading(true);
-    setError("");
-
-    try {
-      const result = await openOriginalThread(pageToOpen);
-      if (result === "invalid") throw new Error("原帖链接无效");
-      if (result === "native") leaveFailedThread();
-    } catch (openError: any) {
-      console.error("Open original thread after API failure:", { message, openError });
-      autoFallbackKeyRef.current = null;
-      setError(`内置浏览器打开失败: ${openError?.message || "未知错误"}`);
-      setLoading(false);
-    }
-  };
+  const [submitting, setSubmitting] = useState(false);
+  const [voting, setVoting] = useState('');
+  const votePending = useRef(false);
+  const sending = useRef(false);
+  const mounted = useRef(true);
+  const { notify, feedback } = useNotice();
 
   useEffect(() => {
-    if (id) {
-      autoFallbackKeyRef.current = null;
-      positionedPostRef.current = null;
-      // Check local storage for initial state, but we should ideally fetch from NGA
-      const saved = JSON.parse(localStorage.getItem('nreader_saved_threads') || '[]');
-      setIsSaved(saved.some((t: any) => t.id === id));
-      
-      moreInFlight.current = false;
-      setLoadingMore(false);
-      if (scrollRef.current) scrollRef.current.scrollTop = 0;
-      fetchPosts(false, onlyAuthor ? 1 : initialPage);
-    }
-    return () => { requestSeq.current++; };
-  }, [id, initialPage, onlyAuthor]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
-  useEffect(() => {
-    const key = `${id}:${initialPage}:${targetPid}`;
-    if (!targetPid || onlyAuthor) {
-      positionedPostRef.current = null;
-      return;
-    }
-    if (loading || positionedPostRef.current === key) return;
-    const frame = requestAnimationFrame(() => {
-      const target = document.getElementById(`post-${targetPid}`);
-      if (target) {
-        target.scrollIntoView({ block: "center" });
-        positionedPostRef.current = key;
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [id, initialPage, targetPid, loading, posts, onlyAuthor]);
-
-  const fetchPosts = async (useGuest = false, pageToLoad = onlyAuthor ? 1 : initialPage, request = ++requestSeq.current) => {
-    if (!id) return;
-    moreInFlight.current = false;
-    setLoadingMore(false);
-    setLoading(true);
-    setError("");
-    try {
-      const data = await getPostsByThread(id, pageToLoad, useGuest, onlyAuthor ? originalAuthorId : undefined);
-      if (request !== requestSeq.current) return;
-      if (data.posts.length === 0 && !onlyAuthor) {
-        throw new Error("该帖子暂无内容或已被删除");
-      }
-      setPosts(data.posts);
-      setThreadTitle(decodeNgaText(data.threadTitle) || "无标题");
-      setReplyCount(data.replyCount || 0);
-      if (data.authorId) setOriginalAuthorId(data.authorId);
-      setPage(pageToLoad);
-      setHasMore(data.hasMore);
-      setLoading(false);
-    } catch (err: any) {
-      if (request !== requestSeq.current) return;
-      console.error("Fetch posts error:", err);
-      
-      if (!useGuest) {
-        // Try guest mode if authenticated fetch fails; public threads should still be readable.
-        await fetchPosts(true, pageToLoad, request);
-      } else if (onlyAuthor) {
-        setError(err.message || '楼主内容加载失败');
-        setLoading(false);
-      } else {
-        await openOriginalAfterFailure(err.message || "未知错误", pageToLoad);
-      }
-    }
+  const back = () => window.history.state?.idx > 0 ? navigate(-1) : navigate('/', { replace: true });
+  const openOriginal = async (page: number) => {
+    const params = new URLSearchParams({ tid: id, page: String(page) });
+    if (target) params.set('pid', target);
+    const result = await openInInternalBrowser('https://bbs.nga.cn/read.php?' + params);
+    if (result === 'invalid') throw new Error('无效链接');
+    if (result === 'native' && mounted.current) back();
   };
 
-  const loadMore = async () => {
-    if (loading || moreInFlight.current || !hasMore || !id) return;
-    moreInFlight.current = true;
-    setLoadingMore(true);
-    const request = requestSeq.current;
-    const nextPage = page + 1;
-    try {
-      let data;
-      try {
-        data = await getPostsByThread(id, nextPage, false, onlyAuthor ? originalAuthorId : undefined);
-      } catch (error) {
-        console.warn("Authenticated page load failed, retrying as guest:", error);
-        if (request !== requestSeq.current) return;
-        data = await getPostsByThread(id, nextPage, true, onlyAuthor ? originalAuthorId : undefined);
-      }
-      if (request !== requestSeq.current) return;
-      if (data.posts.length === 0) {
-        setHasMore(false);
-      } else {
-        const existingIds = new Set(posts.map(p => p.id));
-        const newPosts = data.posts.filter(p => !existingIds.has(p.id));
-        const mergedPosts = [...posts, ...newPosts];
-        setPosts(mergedPosts);
-        setPage(nextPage);
-        setReplyCount(data.replyCount || replyCount);
-        setHasMore(newPosts.length > 0 && data.hasMore);
-      }
-    } catch (err: any) {
-      console.error("Failed to load more posts:", err);
-    } finally {
-      if (request === requestSeq.current) {
-        moreInFlight.current = false;
-        setLoadingMore(false);
-      }
-    }
-  };
+  const reader = useThreadReader({ uid, id, entryKey, initialPage, target, fallback: openOriginal });
+  const { pages, first, last, loading, error, visible, author, owner } = reader;
+  const title = decodeNgaText(first?.threadTitle) || '帖子详情';
+  const total = last?.totalPages ?? (last && !last.hasMore ? last.page : null);
+  const canFilter = /^[1-9]\d*$/.test(author);
+  const openSheet = useCallback((next: Sheet) => {
+    navigate(location.pathname + location.search, { state: { readerKey: entryKey, readerSheet: next } });
+  }, [navigate, location.pathname, location.search, entryKey]);
 
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const { scrollTop, clientHeight, scrollHeight } = e.currentTarget;
-    if (scrollHeight - scrollTop <= clientHeight * 1.5) {
-      loadMore();
-    }
-  };
+  const reply = useCallback((post?: Post) => {
+    if (!uid) { navigate('/profile'); return; }
+    openSheet({ type: 'reply', target: post && { id: post.id, author: post.author, floor: post.floor } });
+  }, [uid, navigate, openSheet]);
 
-  const handleToggleSave = async () => {
-    if (!id || saving) return;
+  const toggleBookmark = async () => {
+    if (!uid) { navigate('/profile'); return; }
+    if (saving) return;
     setSaving(true);
     try {
-      await toggleFavorThread(id, isSaved ? 'del' : 'add');
-      
-      // Update local storage for offline/quick access
-      const saved = JSON.parse(localStorage.getItem('nreader_saved_threads') || '[]');
-      let newSaved;
-      if (isSaved) {
-        newSaved = saved.filter((t: any) => t.id !== id);
-      } else {
-        newSaved = [...saved, { 
-          id, 
-          title: threadTitle, 
-          author: posts[0]?.author || '未知', 
-          replyCount, 
-          createdAt: new Date().toISOString() 
-        }];
-      }
-      localStorage.setItem('nreader_saved_threads', JSON.stringify(newSaved));
-      setIsSaved(!isSaved);
-    } catch (err: any) {
-      alert(`收藏失败: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
+      await toggleFavorThread(id, saved ? 'del' : 'add');
+      updateBookmark(uid, id, !saved);
+      setSaved(!saved);
+      notify(saved ? '已取消收藏' : '已收藏帖子');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '收藏失败', true);
+    } finally { setSaving(false); }
   };
 
-  const handleVote = async (pid: string, value: 1 | -1) => {
-    if (!id) return;
+  const applyVote = reader.vote;
+  const vote = useCallback(async (post: Post, value: 1 | -1) => {
+    if (!uid) { navigate('/profile'); return; }
+    if (votePending.current) return;
+    votePending.current = true;
+    setVoting(post.id);
     try {
-      await votePost(id, pid, value);
-      // Optimistically update UI
-      setPosts(posts.map(p => {
-        if (p.id === pid) {
-          return { ...p, likes: p.likes + value };
-        }
-        return p;
-      }));
-    } catch (err: any) {
-      alert(`操作失败: ${err.message}`);
-    }
-  };
+      await votePost(id, post.id, value);
+      applyVote(post, value);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '操作失败', true);
+    } finally { votePending.current = false; setVoting(''); }
+  }, [uid, navigate, id, applyVote, notify]);
 
-  const handleReplySubmit = async () => {
-    if (!id || !replyContent.trim()) return;
-    setSubmittingReply(true);
+  const send = async (text: string, pid?: string) => {
+    if (!uid || sending.current) return;
+    sending.current = true;
+    setSubmitting(true);
     try {
-      await checkIn().catch((err) => {
-        console.warn("Check-in before reply skipped:", err);
-      });
-      await replyPost(id, replyContent, replyToPid);
-      setReplyContent("");
-      setIsReplying(false);
-      setShowSmilePanel(false);
-      setReplyToPid(undefined);
-      fetchPosts(false, page); // Refresh posts
-    } catch (err: any) {
-      if (/签到|check.?in|发言|回帖|评论/.test(String(err.message || ""))) {
-        try {
-          await checkIn();
-          await replyPost(id, replyContent, replyToPid);
-          setReplyContent("");
-          setIsReplying(false);
-          setShowSmilePanel(false);
-          setReplyToPid(undefined);
-          fetchPosts(false, page);
-        } catch (retryErr: any) {
-          alert(`回复失败: ${retryErr.message}`);
-        }
-      } else {
-        alert(`回复失败: ${err.message}`);
-      }
+      await checkIn().catch(() => null);
+      if (!mounted.current || uid !== activeNgaUser()) throw new Error('账号已变更，未发送回复');
+      // A lost acknowledgement does not imply the post failed. Never resubmit automatically.
+      await replyPost(id, text, pid);
+      saveView(draftKey(uid, id, pid ? { id: pid } : undefined), null);
+      if (!mounted.current) return;
+      if (window.history.state?.key === location.key) back();
+      notify('回复已发送');
+      void reader.afterReply().catch(() => notify('回复已发送，刷新帖子后可查看'));
     } finally {
-      setSubmittingReply(false);
+      sending.current = false;
+      setSubmitting(false);
     }
   };
 
-  const openReplyModal = (pid?: string) => {
-    setReplyToPid(pid);
-    setShowSmilePanel(false);
-    setIsReplying(true);
-  };
-
-  const insertSmile = (code: string) => {
-    const textarea = replyTextareaRef.current;
-    if (!textarea) {
-      setReplyContent((current) => `${current}${code}`);
-      return;
-    }
-
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const nextValue = `${replyContent.slice(0, start)}${code}${replyContent.slice(end)}`;
-    setReplyContent(nextValue);
-    requestAnimationFrame(() => {
-      textarea.focus();
-      textarea.setSelectionRange(start + code.length, start + code.length);
-    });
-  };
-
-  const handleShare = () => {
-    const ngaUrl = `https://bbs.nga.cn/read.php?tid=${id}`;
-    if (navigator.share) {
-      navigator.share({
-        title: threadTitle,
-        url: ngaUrl
-      }).catch(err => {
-        console.error('Share failed', err);
-      });
-    } else {
-      navigator.clipboard.writeText(ngaUrl);
-      alert("原帖链接已复制到剪贴板");
+  const share = async () => {
+    const url = `https://bbs.nga.cn/read.php?tid=${id}`;
+    try {
+      if (navigator.share) await navigator.share({ title, url });
+      else { await navigator.clipboard.writeText(url); notify('原帖链接已复制'); }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === 'AbortError')) notify('分享失败，请重试', true);
     }
   };
 
-  // Dynamic typography classes based on settings
-  const textClasses = cn(
-    "text-gray-800 dark:text-gray-200 break-words",
-    {
-      'text-sm': fontSize === 'small',
-      'text-base': fontSize === 'medium',
-      'text-lg': fontSize === 'large',
-      'leading-snug': lineHeight === 'tight',
-      'leading-relaxed': lineHeight === 'normal',
-      'leading-loose': lineHeight === 'loose',
-    }
-  );
-  const activeSmileGroupData = ngaSmileGroups.find((group) => group.key === activeSmileGroup) || ngaSmileGroups[0];
+  const jump = (page: number) => {
+    back();
+    const node = reader.scroll.current?.querySelector<HTMLElement>(`[data-reader-page="${page}"]`);
+    if (node) {
+      if (page === first.page) reader.scroll.current!.scrollTop = 0;
+      else node.scrollIntoView({ block: 'start' });
+    } else void reader.load(page, 'jump');
+  };
+  const bookmarkLabel = saved ? '取消收藏帖子' : '收藏帖子';
+  const draft = readView<string>(draftKey(uid, id));
 
-  return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[#FFFDF5] dark:bg-zinc-950">
-      <header className="shrink-0 sticky top-0 z-20 bg-[#FFFDF5]/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-gray-200 dark:border-zinc-800 px-2 py-2 flex items-center justify-between">
-        <button 
-          onClick={() => navigate(-1)}
-          aria-label="返回"
-          className="p-2 rounded-full hover:bg-[#FDF4D4] dark:hover:bg-zinc-800 transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <div className="flex-1 px-2 min-w-0 flex justify-center">
-          <span className="text-sm font-medium text-gray-500 truncate">帖子详情</span>
+  return <div className="reader-page">
+    <header className="reader-bar">
+      <button className="reader-icon" onClick={back} title="返回" aria-label="返回"><ArrowLeft size={21} /></button>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-600 dark:text-zinc-300">帖子详情</span>
+      <label title="仅看楼主" className="flex min-h-11 shrink-0 items-center gap-1.5 text-sm">
+        <input type="checkbox" checked={!!owner} disabled={!canFilter} onChange={reader.toggleOwner} className="h-4 w-4 accent-amber-700" />
+        仅看楼主
+      </label>
+      <button onClick={toggleBookmark} disabled={saving || !first} title={bookmarkLabel} aria-label={bookmarkLabel} aria-pressed={saved} className="reader-icon">
+        {saving ? <Loader2 size={20} className="animate-spin" /> : saved ? <BookmarkCheck size={21} className="text-amber-600" /> : <Bookmark size={21} />}
+      </button>
+    </header>
+
+    {loading === 'jump' && <div role="status" className="flex items-center justify-center gap-2 py-2 text-xs"><Loader2 className="animate-spin" size={15} />正在跳转</div>}
+    {reader.jumpFailed && <LoadError error={error} retry={reader.retry} />}
+    <div ref={reader.scroll} className="reader-scroll" onScroll={reader.onScroll}>
+      {loading === 'initial' && <div role="status" aria-label="正在加载帖子" className="grid place-items-center py-14"><Loader2 size={26} className="animate-spin text-amber-600" /></div>}
+      {first && <>
+        <div className="border-b border-stone-200 px-4 pb-4 pt-5 dark:border-zinc-800">
+          <h1 className="mb-2 break-words text-xl font-bold leading-snug">{title}</h1>
+          <div className="text-xs text-zinc-500 dark:text-zinc-400">{last.replyCount} 回复</div>
         </div>
-        <div className="flex items-center">
-          <label title={canFilterAuthor ? '仅看楼主' : '该帖暂无可用于筛选的楼主账号'} className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 px-2 py-2 whitespace-nowrap">
-            <input type="checkbox" checked={onlyAuthor} disabled={!canFilterAuthor} onChange={event => setOnlyAuthor(event.target.checked)} className="w-4 h-4 accent-amber-600" />
-            仅看楼主
-          </label>
-          <button 
-            onClick={handleToggleSave}
-            disabled={saving}
-            className="p-2 rounded-full hover:bg-[#FDF4D4] dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="w-5 h-5 animate-spin text-gray-400" /> : isSaved ? <BookmarkCheck className="w-5 h-5 text-amber-600 dark:text-amber-400" /> : <Bookmark className="w-5 h-5 text-gray-600 dark:text-gray-300" />}
-          </button>
-        </div>
-      </header>
-
-      <div ref={scrollRef} className="reader-scroll pb-20" onScroll={handleScroll}>
-        {loading ? (
-          <div className="flex items-center justify-center p-12">
-            <Loader2 className="w-8 h-8 animate-spin text-amber-500" />
-          </div>
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center p-12 text-center">
-            <div className="text-red-500 text-sm mb-4">
-              {isLoginRequiredError(error) ? "需要登录才能查看此帖子" : `加载失败: ${error}`}
-            </div>
-            {isLoginRequiredError(error) ? (
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => navigate("/profile")}
-                  className="px-6 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-full text-sm font-medium transition-colors"
-                >
-                  去登录
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => void openOriginalThread(initialPage)}
-                  className="px-6 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-full text-sm font-medium transition-colors"
-                >
-                  内置浏览器打开
-                </button>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => {
-                    autoFallbackKeyRef.current = null;
-                    void fetchPosts();
-                  }}
-                  className="px-6 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-full text-sm font-medium transition-colors"
-                >
-                  重试
-                </button>
-                <button 
-                  type="button"
-                  onClick={() => void openOriginalThread(initialPage)}
-                  className="px-6 py-2 bg-gray-600 hover:bg-gray-700 text-white rounded-full text-sm font-medium transition-colors"
-                >
-                  内置浏览器打开
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {/* Title Section */}
-            <div className="px-4 pt-5 pb-4 border-b border-gray-100 dark:border-zinc-800/50">
-              <h1 className="text-xl font-bold text-gray-900 dark:text-gray-50 leading-snug mb-3">
-                {threadTitle}
-              </h1>
-              <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                <span>{replyCount} 回复</span>
-              </div>
-            </div>
-
-            {/* Posts */}
-            <div className="divide-y divide-gray-100 dark:divide-zinc-800/50">
-              {onlyAuthor && posts.length === 0 && <p className="p-8 text-center text-sm text-gray-500">暂无可见的楼主发言</p>}
-              {posts.map((post) => (
-                <div
-                  key={post.id}
-                  id={`post-${post.id}`}
-                  className={`p-4 ${targetPid === post.id ? "bg-amber-50 dark:bg-amber-900/20 ring-1 ring-inset ring-amber-200 dark:ring-amber-800" : ""}`}
-                >
-                  {/* Post Header */}
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      {post.avatar ? (
-                        <NgaImage src={post.avatar} alt="avatar" className="w-8 h-8 rounded-full object-cover bg-[#FDF4D4] dark:bg-zinc-800" referrerPolicy="no-referrer" />
-                      ) : (
-                        <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center text-amber-600 dark:text-amber-400 font-bold text-sm">
-                          {(post.author || "未知").toString().charAt(0)}
-                        </div>
-                      )}
-                      <div>
-                        <div className="font-medium text-sm text-gray-900 dark:text-gray-200">
-                          {post.author}
-                        </div>
-                        <div className="text-[10px] text-gray-500 dark:text-gray-400">
-                          第 {post.floor} 楼 · {post.createdAt}
-                        </div>
-                      </div>
-                    </div>
-                    {(Number(post.floor) === 0 || (canFilterAuthor && post.authorId === originalAuthorId)) && (
-                      <span className="px-2 py-0.5 bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 text-[10px] font-bold rounded">
-                         楼主
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Post Content */}
-                  <div className={textClasses}>
-                    <PostContent content={post.content} onImageClick={setFullscreenImage} />
-                  </div>
-
-                  {/* Post Actions */}
-                  <div className="mt-4 flex items-center justify-end gap-4 text-gray-400 dark:text-gray-500">
-                    <button 
-                      onClick={() => handleVote(post.id, 1)}
-                      className="flex items-center gap-1.5 text-xs hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
-                    >
-                      <ThumbsUp className="w-4 h-4" />
-                      {post.likes > 0 && <span>{post.likes}</span>}
-                    </button>
-                    <button 
-                      onClick={() => handleVote(post.id, -1)}
-                      className="flex items-center gap-1.5 text-xs hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                    >
-                      <ThumbsDown className="w-4 h-4" />
-                    </button>
-                    <button 
-                      onClick={() => openReplyModal(post.id)}
-                      className="flex items-center gap-1.5 text-xs hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
-                    >
-                      <MessageSquareReply className="w-4 h-4" />
-                      回复
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {loadingMore && (
-                <div className="p-4 flex justify-center border-t border-gray-100 dark:border-zinc-800/50">
-                  <Loader2 className="w-5 h-5 animate-spin text-amber-500" />
-                </div>
-              )}
-              {!loadingMore && hasMore && (
-                <div className="p-4 flex justify-center border-t border-gray-100 dark:border-zinc-800/50">
-                  <button
-                    type="button"
-                    onClick={loadMore}
-                    className="px-4 py-2 bg-[#FDF4D4] dark:bg-zinc-800 text-amber-700 dark:text-amber-300 rounded-full text-sm font-medium active:scale-95 transition-transform"
-                  >
-                    加载更多
-                  </button>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Bottom Action Bar */}
-      <div className="fixed bottom-16 left-0 right-0 max-w-md mx-auto bg-[#FFFDF5]/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-gray-200 dark:border-zinc-800 p-3 flex items-center gap-3 z-40">
-        <button 
-          onClick={() => openReplyModal()}
-          className="flex-1 bg-[#FDF4D4] dark:bg-zinc-800 rounded-full px-4 py-2 text-sm text-gray-500 dark:text-gray-400 flex items-center cursor-text text-left"
-        >
-          说点什么...
-        </button>
-        <button 
-          onClick={handleShare}
-          className="p-2 text-gray-500 hover:text-amber-600 dark:hover:text-amber-400 transition-colors"
-        >
-          <Share2 className="w-5 h-5" />
-        </button>
-      </div>
-
-      {/* Reply Panel */}
-      {isReplying && (
-        <div className="fixed bottom-0 left-0 right-0 z-50 flex items-end justify-center pointer-events-none">
-          <div className="bg-[#FFFDF5] dark:bg-zinc-900 w-full max-w-md rounded-t-2xl shadow-[0_-10px_30px_rgba(0,0,0,0.1)] overflow-hidden animate-in slide-in-from-bottom-full duration-200 pointer-events-auto border-t border-gray-200 dark:border-zinc-800 mb-16">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-zinc-800">
-              <h3 className="text-base font-medium text-gray-900 dark:text-gray-100">
-                {replyToPid ? "回复帖子" : "发表回复"}
-              </h3>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleReplySubmit}
-                  disabled={!replyContent.trim() || submittingReply}
-                  className="flex items-center gap-1.5 px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-full text-sm font-medium transition-colors disabled:opacity-50"
-                >
-                  {submittingReply ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Send className="w-4 h-4" />
-                  )}
-                  发送
-                </button>
-                <button 
-                  onClick={() => setIsReplying(false)}
-                  className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-full hover:bg-[#FDF4D4] dark:hover:bg-zinc-800 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <div className="p-4">
-              <textarea
-                ref={replyTextareaRef}
-                autoFocus
-                value={replyContent}
-                onChange={(e) => setReplyContent(e.target.value)}
-                placeholder="在此输入回复内容..."
-                className="w-full h-44 p-3 bg-[#FFF9E6] dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-amber-500/50 text-gray-900 dark:text-gray-100 text-sm"
-              />
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowSmilePanel((value) => !value)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    showSmilePanel
-                      ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
-                      : "bg-[#FDF4D4] text-gray-700 dark:bg-zinc-800 dark:text-gray-200"
-                  }`}
-                >
-                  <Smile className="w-4 h-4" />
-                  表情
-                </button>
-                <span className="text-xs text-gray-400">{replyContent.length}</span>
-              </div>
-              {showSmilePanel && (
-                <div className="mt-3 rounded-xl border border-gray-100 dark:border-zinc-800 bg-[#FFF9E6] dark:bg-zinc-950 overflow-hidden">
-                  <div className="flex gap-1 p-2 border-b border-gray-100 dark:border-zinc-800 overflow-x-auto">
-                    {ngaSmileGroups.map((group) => (
-                      <button
-                        key={group.key}
-                        type="button"
-                        onClick={() => setActiveSmileGroup(group.key)}
-                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                          activeSmileGroup === group.key
-                            ? "bg-amber-600 text-white"
-                            : "bg-[#FFFDF5] text-gray-600 dark:bg-zinc-900 dark:text-gray-300"
-                        }`}
-                      >
-                        {group.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1 p-2 max-h-40 overflow-y-auto overscroll-y-none">
-                    {activeSmileGroupData.smiles.map((smile) => (
-                      <button
-                        key={`${activeSmileGroupData.key}-${smile.name}`}
-                        type="button"
-                        title={smile.name}
-                        onClick={() => insertSmile(smile.code)}
-                        className="aspect-square rounded-lg bg-[#FFFDF5] dark:bg-zinc-900 border border-transparent hover:border-amber-200 dark:hover:border-amber-800 active:scale-95 transition-all flex items-center justify-center"
-                      >
-                        <NgaImage
-                          src={smile.url}
-                          alt={smile.name}
-                          className="w-7 h-7 object-contain"
-                          referrerPolicy="no-referrer"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Fullscreen Image Viewer */}
-      {fullscreenImage && (
-        <ImageViewer
-          src={fullscreenImage}
-          alt="帖子图片"
-          onClose={() => setFullscreenImage(null)}
-        />
-      )}
+        {first.page > 1 && <button className="reader-action w-full" disabled={!!loading} onClick={() => void reader.load(first.page - 1, 'jump', true)}>
+          <ChevronsUp size={16} />上一页
+        </button>}
+        {pages.map(page => <section key={page.page} data-reader-page={page.page} className="reader-list">
+          {page.page > 1 && <div className="bg-[#f9f6e9] py-2 text-center text-xs text-zinc-500 dark:bg-zinc-950 dark:text-zinc-400">第 {page.page} 页</div>}
+          {page.posts.map(post => <ReaderPost key={post.id} post={post} page={page.page} highlighted={target === post.id}
+            isOwner={Number(post.floor) === 0 || (canFilter && post.authorId === author)}
+            vote={vote} busy={voting === post.id} reply={reply} showImage={setImage} />)}
+        </section>)}
+        {!first.posts.length && owner && <p className="reader-note">暂无可见的楼主发言</p>}
+        {loading === 'more' && <div role="status" aria-label="正在加载更多" className="grid place-items-center py-5"><Loader2 className="animate-spin" size={20} /></div>}
+        {!loading && !error && last.hasMore && <button className="reader-action w-full py-4" onClick={() => void reader.load(last.page + 1, 'more')}>加载更多</button>}
+      </>}
+      {error && !reader.jumpFailed && <LoadError error={error} retry={reader.retry} />}
     </div>
-  );
+
+    {first && <div className="pb-safe shrink-0 border-t border-stone-200 dark:border-zinc-800">
+      <div className="flex items-center gap-2 px-3 py-2">
+        <button className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg bg-[#f7f1da] px-3 text-left text-sm text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+          disabled={submitting} onClick={() => reply()}>
+          <PencilLine size={16} className="shrink-0" /><span className="truncate">{submitting ? '正在发送…' : draft ? '草稿：' + draft : '说点什么...'}</span>
+        </button>
+        <button className="reader-action tabular-nums" disabled={!!loading} title="跳转页码" aria-label="跳转页码" onClick={() => openSheet({ type: 'pages' })}>
+          <FileText size={16} />{total ? `${visible}/${total}` : `第 ${visible} 页`}
+        </button>
+        <button onClick={share} className="reader-icon" title="分享" aria-label="分享"><Share2 size={20} /></button>
+      </div>
+    </div>}
+    {sheet?.type === 'pages' && first && <PagePicker current={visible} total={total} close={back} jump={jump} />}
+    {sheet?.type === 'reply' && uid && <ReplyComposer uid={uid} thread={id} target={sheet.target} close={back} submitting={submitting} submit={send} />}
+    {image && <ImageViewer src={image} alt="帖子图片" onClose={() => setImage(null)} />}
+    {feedback}
+  </div>;
 }

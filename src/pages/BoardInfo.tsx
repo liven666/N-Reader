@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { BoardPage, getBoardPage, setSubBoardSelected, SubBoard } from "../services/ngaApi";
-import { readNgaCredentials } from "../services/ngaCredentials";
-import { isLoginRequiredError } from "../utils/authErrors";
+import { activeNgaUser } from "../services/ngaCredentials";
+import { LoadError } from "../components/ReaderFeedback";
 import BoardHeader from "../components/BoardHeader";
 import BoardIcon from "../components/BoardIcon";
+import { boardKeys, readBoardView, saveView } from '../services/viewState';
 
 interface InfoState {
   data: BoardPage;
@@ -16,13 +17,6 @@ interface InfoState {
   updatedAt: number;
 }
 
-function readInfoState(key: string): InfoState | null {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
-    return saved?.data?.subBoards && Date.now() - saved.updatedAt < 300000 ? saved : null;
-  } catch { return null; }
-}
-
 export default function BoardInfo() {
   const { id } = useParams<{ id: string }>();
   return id ? <InfoPage key={id} id={id} /> : <div className="p-8 text-center">板块不存在</div>;
@@ -30,10 +24,9 @@ export default function BoardInfo() {
 
 function InfoPage({ id }: { id: string; key?: string }) {
   const navigate = useNavigate();
-  const uid = readNgaCredentials().uid || 'guest';
-  const cacheKey = `board_info_${uid}_${id}`;
-  const listCacheKey = `board_state_v2_${uid}_${id}`;
-  const [initial] = useState(() => readInfoState(cacheKey));
+  const uid = activeNgaUser() || 'guest';
+  const { list: listCacheKey, info: cacheKey } = boardKeys(uid, id);
+  const [initial] = useState(() => readBoardView<InfoState>(cacheKey));
   const [data, setData] = useState<BoardPage | null>(initial?.data || null);
   const [headerOpen, setHeaderOpen] = useState(initial?.headerOpen ?? true);
   const [headerContent, setHeaderContent] = useState<string | null>(initial?.headerContent ?? null);
@@ -49,9 +42,9 @@ function InfoPage({ id }: { id: string; key?: string }) {
   snapshotRef.current = { data, headerOpen, headerContent, subBoardsOpen };
 
   const saveState = () => {
-    if (snapshotRef.current.data) sessionStorage.setItem(cacheKey, JSON.stringify({
+    if (snapshotRef.current.data) saveView(cacheKey, {
       ...snapshotRef.current, scrollTop: scrollRef.current?.scrollTop || 0, updatedAt: Date.now(),
-    }));
+    });
   };
 
   const loadInfo = async (force = false) => {
@@ -81,7 +74,8 @@ function InfoPage({ id }: { id: string; key?: string }) {
   }, []);
 
   const toggleSubBoard = async (subBoard: SubBoard, selected: boolean) => {
-    if (selectionInFlight.current) return;
+    if (selectionInFlight.current || loading) return;
+    if (uid === 'guest') { navigate('/profile'); return; }
     selectionInFlight.current = true;
     const request = ++requestSeq.current;
     setPendingSubBoard(subBoard.id);
@@ -90,8 +84,8 @@ function InfoPage({ id }: { id: string; key?: string }) {
     try {
       await setSubBoardSelected(id, subBoard, selected);
       saved = true;
-      sessionStorage.removeItem(listCacheKey);
-      sessionStorage.removeItem(cacheKey);
+      saveView(listCacheKey, null);
+      saveView(cacheKey, null);
       if (request !== requestSeq.current) return;
       setData(previous => previous && { ...previous, subBoards: previous.subBoards.map(item => item.id === subBoard.id ? { ...item, selected } : item) });
       const next = await getBoardPage(id, 1, true);
@@ -110,17 +104,16 @@ function InfoPage({ id }: { id: string; key?: string }) {
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[#FFF9E6] dark:bg-zinc-950">
-      <header className="shrink-0 z-10 bg-[#FFFDF5] dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 px-3 py-2 flex items-center gap-2">
-        <button aria-label="返回" title="返回" onClick={goBack} className="p-2 shrink-0"><ArrowLeft size={20} /></button>
+    <div className="reader-page">
+      <header className="reader-bar">
+        <button aria-label="返回" title="返回" onClick={goBack} className="reader-icon"><ArrowLeft size={20} /></button>
         <h1 className="flex-1 text-base font-bold">板块信息</h1>
-        <button aria-label="刷新板块信息" title="刷新板块信息" onClick={() => void loadInfo(true)} disabled={loading || pendingSubBoard !== null} className="p-2 shrink-0 disabled:opacity-50"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
+        <button aria-label="刷新板块信息" title="刷新板块信息" onClick={() => void loadInfo(true)} disabled={loading || pendingSubBoard !== null} className="reader-icon"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
       </header>
       <div ref={scrollRef} className="reader-scroll">
-        {loading ? <div role="status" className="flex justify-center p-12"><Loader2 className="w-8 h-8 animate-spin text-amber-500" /></div> : error ? <div className="p-8 text-center text-sm space-y-4">
-          <p role="alert" className="text-red-600">加载失败: {error}</p>
-          {isLoginRequiredError(error) ? <Link to="/profile" className="text-amber-700 underline">去登录</Link> : <button onClick={() => void loadInfo(true)} className="text-amber-700 underline">重试</button>}
-        </div> : data && <>
+        {loading && !data && <div role="status" className="flex justify-center p-12"><Loader2 className="h-8 w-8 animate-spin text-amber-500" /></div>}
+        {error && <LoadError error={error} retry={() => void loadInfo(true)} />}
+        {data && <>
           <h2 className="px-4 py-4 text-base font-semibold break-words border-b border-gray-200 dark:border-zinc-800">{data.board.name || '板块详情'}</h2>
           {(data.header || data.headerThreadId) && <BoardHeader key={`${id}:${data.headerThreadId}`} content={data.header} threadId={data.headerThreadId} open={headerOpen} setOpen={setHeaderOpen} postContent={headerContent} setPostContent={setHeaderContent} />}
           {data.subBoards.length > 0 && <section className="border-b border-gray-200 dark:border-zinc-800">
@@ -136,7 +129,7 @@ function InfoPage({ id }: { id: string; key?: string }) {
                   <ChevronRight size={16} className="shrink-0 text-gray-400" />
                 </Link>
                 {subBoard.selectable && <label className="min-w-11 min-h-11 shrink-0 flex items-center justify-center cursor-pointer">
-                  {pendingSubBoard === subBoard.id ? <Loader2 size={18} className="animate-spin" /> : <input type="checkbox" aria-label={`显示${subBoard.name}的主题`} checked={subBoard.selected} disabled={pendingSubBoard !== null} onChange={event => void toggleSubBoard(subBoard, event.target.checked)} className="w-5 h-5 accent-amber-600" />}
+                  {pendingSubBoard === subBoard.id ? <Loader2 size={18} className="animate-spin" /> : <input type="checkbox" aria-label={`显示${subBoard.name}的主题`} checked={subBoard.selected} disabled={loading || pendingSubBoard !== null} onChange={event => void toggleSubBoard(subBoard, event.target.checked)} className="w-5 h-5 accent-amber-600" />}
                 </label>}
               </div>)}
             </div>}

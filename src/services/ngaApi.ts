@@ -1,4 +1,5 @@
-import { canUseNativeNgaTransport, fetchNgaNative } from "./ngaNative";
+import { clearResponses, fetchNga } from './ngaTransport';
+export { fetchNga } from './ngaTransport';
 import { readNgaCredentials } from "./ngaCredentials";
 import { normalizeNgaImageUrl } from "../utils/ngaImage";
 import { decodeNgaTopicMisc } from "../utils/ngaTopicMisc";
@@ -32,6 +33,7 @@ export interface Board {
   name: string;
   icon?: string;
   description?: string;
+  custom?: boolean;
 }
 
 export interface SubBoard extends Board {
@@ -51,6 +53,7 @@ export interface BoardPage {
 }
 
 export interface PostPage {
+  totalPages: number | null;
   posts: Post[];
   threadTitle: string;
   replyCount: number;
@@ -58,70 +61,12 @@ export interface PostPage {
   hasMore: boolean;
 }
 
-const cache = new Map<string, { data: any, timestamp: number }>();
-const CACHE_TTL = 30000; // 30 seconds
-let cacheEpoch = 0;
-
 export function clearNgaRuntimeCache() {
-  cacheEpoch++;
   favorEpoch++;
-  cache.clear();
+  threadEpoch++;
+  clearResponses();
   cachedFavorBoards = null;
   cachedFavorThreads = null;
-}
-
-export async function fetchNga(url: string, method: "GET" | "POST" = "GET", postData?: any, useGuest: boolean = false, forceRefresh: boolean = false) {
-  const requestEpoch = cacheEpoch;
-  const cacheKey = `${method}:${url}:${typeof postData === 'object' ? JSON.stringify(postData) : (postData || '')}`;
-  
-  if (method === "GET" && !useGuest && !forceRefresh) {
-    const cached = cache.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-      return cached.data;
-    }
-  }
-
-  const credentials = readNgaCredentials();
-  const uid = useGuest ? null : credentials.uid;
-  const cid = useGuest ? null : credentials.cid;
-
-  if (canUseNativeNgaTransport()) {
-    const data = await fetchNgaNative(url, method, postData, uid, cid);
-    if (method === "GET" && data && !data.error && !useGuest && requestEpoch === cacheEpoch) {
-      cache.set(cacheKey, { data, timestamp: Date.now() });
-    }
-    return data;
-  }
-
-  const res = await fetch("/api/nga", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url, uid, cid, method, postData })
-  });
-  
-  if (!res.ok) {
-    let errorMsg = "Network response was not ok";
-    try {
-      const errorData = await res.json();
-      if (errorData && errorData.error) {
-        errorMsg = typeof errorData.error === 'string' ? errorData.error : errorData.error[0];
-        if (errorData.raw) {
-          errorMsg += `\nRaw: ${errorData.raw}`;
-        }
-      }
-    } catch (e) {
-      // Ignore JSON parse error on error response
-    }
-    throw new Error(errorMsg);
-  }
-  
-  const data = await res.json();
-  
-  if (method === "GET" && data && !data.error && !useGuest && requestEpoch === cacheEpoch) {
-    cache.set(cacheKey, { data, timestamp: Date.now() });
-  }
-  
-  return data;
 }
 
 let cachedFavorBoards: Board[] | null = null;
@@ -136,8 +81,8 @@ export async function getFavorBoards(forceRefresh = false): Promise<Board[]> {
     return cachedFavorBoards;
   }
 
-  const requestEpoch = favorEpoch;
-  const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=forum_favor2&__act=forum_favor&action=get&__output=8`, 'GET', undefined, false, true);
+  const requestEpoch = ++favorEpoch;
+  const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=forum_favor2&__act=forum_favor&action=get&__output=8`, 'GET', undefined, false, forceRefresh);
   
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
@@ -209,7 +154,7 @@ export function parseBoardPage(data: any, boardId: string, page: number): BoardP
       title: t.subject,
       author: t.author,
       replyCount: t.replies,
-      createdAt: t.postdate ? new Date(t.postdate * 1000).toISOString() : new Date().toISOString(),
+      createdAt: toIsoDate(t.postdate),
       isSticky: String(t.topic_misc || '').includes('1'),
       targetBoardId,
       collectionId: Number.isSafeInteger(collectionId) && collectionId > 0 ? `t${collectionId}` : undefined,
@@ -246,7 +191,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
   const data = await fetchFirstNga([
     `https://bbs.nga.cn/read.php?tid=${threadId}&page=${page}&__output=11${filter}`,
     `https://bbs.nga.cn/read.php?tid=${threadId}&page=${page}&__output=8${filter}`,
-  ], useGuest);
+  ], useGuest, false);
   
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
@@ -260,7 +205,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
   
   for (const key in postsData) {
     const p = postsData[key];
-    if (!p || typeof p !== 'object') continue;
+    if (!p || typeof p !== 'object' || p.pid == null) continue;
     const user = usersData[p.authorid];
     let avatar = user?.avatar;
     if (typeof avatar === 'string' && avatar.startsWith('{')) {
@@ -282,9 +227,9 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
       author: user?.username || p.authorid?.toString() || "匿名",
       authorId: String(p.authorid ?? ''),
       avatar: avatar,
-      content: p.content || "",
+      content: String(p.content || ""),
       createdAt: p.postdate,
-      likes: p.score || 0,
+      likes: Number(p.score) || 0,
     });
   }
   
@@ -294,6 +239,8 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
   const maxFloor = Math.max(...posts.map(post => Number(post.floor)).filter(Number.isFinite));
   return {
     posts,
+    totalPages: Number.isFinite(total) ? Math.max(page, Math.ceil(total / perPage))
+      : !authorId && replyCount > 0 ? Math.max(page, Math.ceil((replyCount + 1) / perPage)) : null,
     threadTitle: threadInfo.subject || "帖子详情",
     replyCount,
     authorId: String(threadInfo.authorid ?? posts.find(post => Number(post.floor) === 0)?.authorId ?? ''),
@@ -309,17 +256,13 @@ export async function toggleFavorBoard(boardId: string, action: 'add' | 'del'): 
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
-  // Clear cache
   favorEpoch++;
   cachedFavorBoards = null;
-  for (const key of cache.keys()) {
-    if (key.includes('forum_favor2')) {
-      cache.delete(key);
-    }
-  }
+  clearResponses(url => url.includes('forum_favor2'));
 }
 
 let cachedFavorThreads: Thread[] | null = null;
+let threadEpoch = 0;
 
 export function getCachedFavorThreads(): Thread[] | null {
   return cachedFavorThreads;
@@ -336,13 +279,16 @@ export async function toggleFavorThread(threadId: string, action: 'add' | 'del')
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
-  // Clear cache
+  threadEpoch++;
   cachedFavorThreads = null;
-  for (const key of cache.keys()) {
-    if (key.includes('favor=1')) {
-      cache.delete(key);
-    }
-  }
+  clearResponses(url => url.includes('favor=1'));
+}
+
+function parseThreadSummaries(rows: unknown): Thread[] {
+  return asArray(rows).filter(row => row && /^\d+$/.test(String(row.tid))).map(row => ({
+    id: String(row.tid), boardId: String(row.fid ?? ''), title: String(row.subject || '无标题'),
+    author: String(row.author || '匿名'), replyCount: Number(row.replies) || 0, createdAt: toIsoDate(row.postdate),
+  }));
 }
 
 export async function getFavorThreads(page = 1, forceRefresh = false): Promise<Thread[]> {
@@ -350,28 +296,14 @@ export async function getFavorThreads(page = 1, forceRefresh = false): Promise<T
     return cachedFavorThreads;
   }
 
-  const data = await fetchNga(`https://bbs.nga.cn/thread.php?favor=1&page=${page}&__output=8`);
+  const epoch = page === 1 ? ++threadEpoch : threadEpoch;
+  const data = await fetchNga(`https://bbs.nga.cn/thread.php?favor=1&page=${page}&__output=8`, 'GET', undefined, false, forceRefresh);
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
 
-  const threadsData = data.data?.__T || {};
-  const threads: Thread[] = [];
-  
-  for (const key in threadsData) {
-    const t = threadsData[key];
-    if (typeof t !== 'object') continue;
-    threads.push({
-      id: t.tid?.toString(),
-      boardId: t.fid?.toString(),
-      title: t.subject,
-      author: t.author,
-      replyCount: t.replies,
-      createdAt: t.postdate ? new Date(t.postdate * 1000).toISOString() : new Date().toISOString(),
-    });
-  }
-  
-  if (page === 1) {
+  const threads = parseThreadSummaries(data.data?.__T);
+  if (page === 1 && epoch === threadEpoch) {
     cachedFavorThreads = threads;
   }
   return threads;
@@ -383,12 +315,7 @@ export async function votePost(tid: string, pid: string, value: 1 | -1): Promise
   if (data.error) {
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
-  // Clear cache for this thread
-  for (const key of cache.keys()) {
-    if (key.includes(`read.php?tid=${tid}`)) {
-      cache.delete(key);
-    }
-  }
+  clearResponses(url => url.includes(`read.php?tid=${tid}&`));
 }
 
 export async function replyPost(tid: string, content: string, pid?: string): Promise<void> {
@@ -404,12 +331,7 @@ export async function replyPost(tid: string, content: string, pid?: string): Pro
   if (errorMsg && !isPostSuccessMessage(errorMsg)) {
     throw new Error(String(errorMsg) || "Unknown NGA error");
   }
-  // Clear cache for this thread
-  for (const key of cache.keys()) {
-    if (key.includes(`read.php?tid=${tid}`)) {
-      cache.delete(key);
-    }
-  }
+  clearResponses(url => url.includes(`read.php?tid=${tid}&`));
 }
 
 export interface Message {
@@ -460,7 +382,7 @@ function isPostSuccessMessage(value: unknown) {
 
 function toIsoDate(value: any) {
   const time = Number(value);
-  if (Number.isFinite(time) && time > 0) {
+  if (Number.isFinite(time) && time > 0 && time <= 8.64e12) {
     return new Date(time * 1000).toISOString();
   }
   return new Date().toISOString();
@@ -491,13 +413,13 @@ function firstNumber(source: any, keys: string[]) {
   return 0;
 }
 
-async function fetchFirstNga(urls: string[], useGuest = false) {
+async function fetchFirstNga(urls: string[], useGuest = false, forceRefresh = true) {
   let lastError: unknown;
   let lastErrorData: any = null;
 
   for (const url of urls) {
     try {
-      const data = await fetchNga(url, "GET", undefined, useGuest, true);
+      const data = await fetchNga(url, "GET", undefined, useGuest, forceRefresh);
       const errorMsg = getNgaError(data);
       if (errorMsg) {
         lastErrorData = data;
@@ -673,7 +595,7 @@ function parseNotificationMessages(data: any): Message[] {
   return messages;
 }
 
-async function getNotificationMessages(): Promise<Message[]> {
+export async function getNotificationMessages(): Promise<Message[]> {
   const urls = [
     "https://bbs.nga.cn/nuke.php?__lib=noti&__act=get_all&raw=3&time_limit=1&__output=8",
     "https://bbs.nga.cn/nuke.php?__lib=notify&__act=list&__output=8",
@@ -696,7 +618,7 @@ async function getNotificationMessages(): Promise<Message[]> {
   throw lastError || new Error("消息加载失败");
 }
 
-async function getPrivateMessageList(page = 1): Promise<Message[]> {
+export async function getPrivateMessageList(page = 1): Promise<Message[]> {
   const query = `__lib=message&__act=message&action=list&page=${page}`;
   const data = await fetchFirstNga([
     `https://bbs.nga.cn/nuke.php?${query}&__output=8`,
@@ -709,18 +631,20 @@ async function getPrivateMessageList(page = 1): Promise<Message[]> {
   const errorMsg = getNgaError(data);
   if (errorMsg) throw new Error(errorMsg as string || "Unknown NGA error");
 
-  const messagesData = Array.isArray(data.data) ? data.data[0] : data.data || {};
-
-  return asArray(messagesData)
-    .filter((m) => m && typeof m === "object" && (m.mid || m.tid || m.id))
+  const isConversation = (m: any) => m && typeof m === 'object' && /^[1-9]\d*$/.test(String(m.mid || m.tid || m.id));
+  const rows = asArray(data.data);
+  // NGA returns either a direct list or a list plus paging metadata under data[0].
+  const messages = rows.some(isConversation) ? rows : asArray(data.data?.[0]);
+  return messages
+    .filter(isConversation)
     .map((m, index) => {
       const messageId = (m.mid || m.tid || m.id)?.toString();
       return {
         id: `private-list-${messageId || index}`,
         kind: "private" as const,
-        from: m.from_username || m.lastposter || m.username || "未知用户",
-        title: m.subject || "私信会话",
-        content: m.content || m.lastpost || "点击查看私信会话",
+        from: String(m.from_username || m.lastposter || m.username || "未知用户"),
+        title: String(m.subject || "私信会话"),
+        content: String(m.content || (typeof m.lastpost === 'string' ? m.lastpost : '') || ""),
         createdAt: toIsoDate(m.time || m.postdate || m.lastpostdate),
         isRead: m.is_read === 1 || m.read === 1,
         messageId,
@@ -729,21 +653,9 @@ async function getPrivateMessageList(page = 1): Promise<Message[]> {
     .filter((message) => Boolean(message.messageId));
 }
 
-export async function getMessages(page = 1): Promise<Message[]> {
-  let fulfilled: Message[];
-
-  try {
-    fulfilled = await getNotificationMessages();
-  } catch (notificationError) {
-    try {
-      fulfilled = await getPrivateMessageList(page);
-    } catch {
-      throw notificationError;
-    }
-  }
-
+export function mergeMessages(...groups: Message[][]): Message[] {
   const deduped = new Map<string, Message>();
-  for (const message of fulfilled) {
+  for (const message of groups.flat()) {
     const key = message.messageId ? `private-${message.messageId}` : message.id;
     if (!deduped.has(key)) deduped.set(key, message);
   }
@@ -786,9 +698,9 @@ export async function getPrivateMessageThread(mid: string, page = 1): Promise<Pr
   const errorMsg = getNgaError(data);
   if (errorMsg) throw new Error(errorMsg as string || "Unknown NGA error");
 
-  const root = Array.isArray(data.data) ? data.data[0] : data.data || {};
+  const root = data.data || {};
   const messages = collectPrivateMessageEntries(root);
-  const title = firstString(root, ["subject", "title"]) || `私信 #${mid}`;
+  const title = firstString(root, ["subject", "title"]) || firstString(root[0], ["subject", "title"]) || `私信 #${mid}`;
 
   return {
     id: mid,
@@ -814,21 +726,5 @@ export async function searchThreads(keyword: string, page = 1): Promise<Thread[]
     throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
   }
 
-  const threadsData = data.data?.__T || {};
-  const threads: Thread[] = [];
-  
-  for (const key in threadsData) {
-    const t = threadsData[key];
-    if (typeof t !== 'object') continue;
-    threads.push({
-      id: t.tid?.toString(),
-      boardId: t.fid?.toString(),
-      title: t.subject,
-      author: t.author,
-      replyCount: t.replies,
-      createdAt: t.postdate ? new Date(t.postdate * 1000).toISOString() : new Date().toISOString(),
-    });
-  }
-  
-  return threads;
+  return parseThreadSummaries(data.data?.__T);
 }

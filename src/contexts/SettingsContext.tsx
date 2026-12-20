@@ -20,11 +20,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return saved === 'small' || saved === 'large' ? saved : 'medium';
   });
   const [fontSize, setFontSize] = useState<FontSize>(() => {
-    return (localStorage.getItem('nreader_fontSize') as FontSize) || 'medium';
+    const saved = localStorage.getItem('nreader_fontSize');
+    return saved === 'small' || saved === 'large' ? saved : 'medium';
   });
   
   const [lineHeight, setLineHeight] = useState<LineHeight>(() => {
-    return (localStorage.getItem('nreader_lineHeight') as LineHeight) || 'normal';
+    const saved = localStorage.getItem('nreader_lineHeight');
+    return saved === 'tight' || saved === 'loose' ? saved : 'normal';
   });
 
   useEffect(() => {

@@ -83,6 +83,11 @@ export function isNgaAuthVerified() {
   return localStorage.getItem("nreader_auth_verified") === "true";
 }
 
+export function activeNgaUser() {
+  const { uid, cid } = readNgaCredentials();
+  return uid && cid && isNgaAuthVerified() ? uid : '';
+}
+
 function validateInput(credentials: NgaCredentials) {
   if (!/^[1-9]\d{0,19}$/.test(credentials.uid) || !/^[\x21-\x7e]{1,4096}$/.test(credentials.cid) || /[;,"\\]/.test(credentials.cid)) {
     throw new Error('UID 或 CID 格式不正确');
