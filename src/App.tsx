@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useI18n } from './i18n';
 import { lazy, Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import MobileLayout from "./components/layout/MobileLayout";
 import ForumDirectory from "./pages/ForumDirectory";
-import { SettingsProvider } from "./contexts/SettingsContext";
 import InternalLinkGuard from "./components/InternalLinkGuard";
 import { AuthProvider } from './contexts/AuthContext';
 
@@ -20,11 +20,12 @@ const Messages = lazy(() => import('./pages/Messages'));
 const Profile = lazy(() => import('./pages/Profile'));
 
 export default function App() {
+  const { t } = useI18n();
   return (
-    <AuthProvider><SettingsProvider>
+    <AuthProvider>
       <BrowserRouter>
         <InternalLinkGuard />
-        <Suspense fallback={<div role="status" aria-label="正在打开" className="grid h-full place-items-center"><Loader2 className="animate-spin text-amber-600" /></div>}>
+        <Suspense fallback={<div role="status" aria-label={t('正在打开')} className="grid h-full place-items-center"><Loader2 className="animate-spin text-amber-600" /></div>}>
         <Routes>
           <Route path="/" element={<MobileLayout />}>
             <Route index element={<ForumDirectory />} />
@@ -41,6 +42,6 @@ export default function App() {
         </Routes>
         </Suspense>
       </BrowserRouter>
-    </SettingsProvider></AuthProvider>
+    </AuthProvider>
   );
 }

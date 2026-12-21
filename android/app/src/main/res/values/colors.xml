@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="reader_surface">#FFFDF5</color>
+    <color name="reader_text">#1F2937</color>
+    <color name="reader_accent">#B45309</color>
+    <color name="reader_error">#B91C1C</color>
 </resources>

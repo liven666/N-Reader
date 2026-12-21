@@ -34,7 +34,7 @@ public class NgaAuthPlugin extends Plugin {
     public void getSession(PluginCall call) {
         executor.execute(() -> {
             try { call.resolve(new NgaCredentialStore(getContext()).read()); }
-            catch (Exception ignored) { call.reject(getContext().getString(R.string.nga_session_read_failed), "SESSION_READ_FAILED"); }
+            catch (Exception ignored) { call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_session_read_failed), "SESSION_READ_FAILED"); }
         });
     }
 
@@ -46,7 +46,7 @@ public class NgaAuthPlugin extends Plugin {
                 JSObject existing = store.read();
                 call.resolve(!existing.getString("uid", "").isEmpty() ? existing
                     : store.save(call.getString("uid"), call.getString("cid"), call.getBoolean("verified", false)));
-            } catch (Exception ignored) { call.reject(getContext().getString(R.string.nga_session_save_failed), "SESSION_SAVE_FAILED"); }
+            } catch (Exception ignored) { call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_session_save_failed), "SESSION_SAVE_FAILED"); }
         });
     }
 
@@ -68,7 +68,7 @@ public class NgaAuthPlugin extends Plugin {
             } catch (Exception ignored) {
                 restorePreviousCookies(() -> {
                     busy.set(false);
-                    call.reject(getContext().getString(R.string.nga_login_interrupted), "LOGIN_INTERRUPTED");
+                    call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_login_interrupted), "LOGIN_INTERRUPTED");
                 });
             }
         }));
@@ -89,7 +89,7 @@ public class NgaAuthPlugin extends Plugin {
         }
         if (loginRequestId == null || !loginRequestId.equals(data.getStringExtra("requestId"))) {
             busy.set(false);
-            call.reject(getContext().getString(R.string.nga_login_interrupted), "LOGIN_INTERRUPTED");
+            call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_login_interrupted), "LOGIN_INTERRUPTED");
             return;
         }
         loginRequestId = null;
@@ -108,7 +108,7 @@ public class NgaAuthPlugin extends Plugin {
             } catch (Exception ignored) {
                 Runnable reject = () -> {
                     busy.set(false);
-                    call.reject(getContext().getString(R.string.nga_login_verify_failed), "LOGIN_VERIFY_FAILED");
+                    call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_login_verify_failed), "LOGIN_VERIFY_FAILED");
                 };
                 if (restoreOnFailure) restorePreviousCookies(reject); else reject.run();
             }
@@ -142,14 +142,14 @@ public class NgaAuthPlugin extends Plugin {
                 }));
             } catch (Exception ignored) {
                 busy.set(false);
-                call.reject(getContext().getString(R.string.nga_logout_failed), "LOGOUT_FAILED");
+                call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_logout_failed), "LOGOUT_FAILED");
             }
         });
     }
 
     private boolean begin(PluginCall call) {
         if (busy.compareAndSet(false, true)) return true;
-        call.reject(getContext().getString(R.string.nga_login_busy), "AUTH_BUSY");
+        call.reject(ReaderPreferencesPlugin.ui(getContext()).getString(R.string.nga_login_busy), "AUTH_BUSY");
         return false;
     }
 

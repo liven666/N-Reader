@@ -10,7 +10,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.activity.OnBackPressedCallback;
-import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.BridgeActivity;
@@ -28,6 +27,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NgaHttpPlugin.class);
         registerPlugin(InternalBrowserPlugin.class);
         registerPlugin(NgaAuthPlugin.class);
+        registerPlugin(ReaderPreferencesPlugin.class);
         super.onCreate(savedInstanceState);
         configureSystemInsets();
         configureInternalBrowsing();
@@ -40,12 +40,10 @@ public class MainActivity extends BridgeActivity {
         configureSystemInsets();
     }
 
-    private void configureSystemInsets() {
+    void configureSystemInsets() {
         if (getBridge() == null || getBridge().getWebView() == null) return;
         View content = (View) getBridge().getWebView().getParent();
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-            == Configuration.UI_MODE_NIGHT_YES;
-        SystemBarInsets.install(getWindow(), content, ContextCompat.getColor(this, R.color.reader_surface), dark);
+        ReaderPreferencesPlugin.applyBars(this, content);
     }
 
     private void handleBackNavigation() {

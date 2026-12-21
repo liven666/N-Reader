@@ -11,7 +11,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 (async () => {
   fs.mkdirSync(screenshotDir, { recursive: true });
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
-  const context = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -366,6 +366,68 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       }), 'reply stays on one line at ' + width);
       await page.screenshot({ path: `${screenshotDir}/thread-${width}.png` });
     }
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.goto(base + '/profile');
+    const choice = (name, label) => page.getByRole('group', { name, exact: true })
+      .getByRole('button', { name: label, exact: true });
+    const display = async (lang, dark) => {
+      await page.waitForFunction(([lang, dark]) => document.documentElement.lang === lang &&
+        document.documentElement.classList.contains('dark') === dark, [lang, dark]);
+      assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), dark ? 'dark' : 'light');
+      const [r, g, b] = await page.locator('.reader-page').evaluate(el => {
+        // Normalize both RGB and Tailwind OKLCH colors to rendered sRGB channels.
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.fillStyle = getComputedStyle(el).backgroundColor;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      });
+      if (dark) assert.ok(Math.max(r, g, b) < 35);
+      else assert.deepEqual([r, g, b], [255, 253, 246]);
+    };
+    const setSystemLanguage = language => page.evaluate(value => {
+      Object.defineProperty(navigator, 'language', { value, configurable: true });
+      window.dispatchEvent(new Event('languagechange'));
+    }, language);
+    await choice('外观', '跟随系统').waitFor();
+    await display('zh-CN', false);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await display('zh-CN', true);
+    await choice('外观', '浅色').click();
+    await setSystemLanguage('zh-Hant-TW');
+    await display('zh-CN', false);
+    await setSystemLanguage('fr-FR');
+    await display('en', false);
+    await choice('Language', 'English').click();
+    await choice('Appearance', 'Dark').click();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.reload();
+    await choice('Language', 'English').waitFor();
+    await display('en', true);
+    assert.equal(await choice('Appearance', 'Dark').getAttribute('aria-pressed'), 'true');
+    assert.equal(await choice('Language', 'English').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('[role=group] button').evaluateAll(nodes =>
+      nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent)), []);
+    await page.screenshot({ path: screenshotDir + '/settings-en-dark.png' });
+    await page.goto(base + '/messages');
+    await page.getByText('Reply: 回复内容', { exact: true }).waitFor();
+    await page.getByText('测试作者 replied to you', { exact: true }).waitFor();
+    await page.goto(base + '/thread/100');
+    await page.getByRole('heading', { name: heading }).waitFor();
+    await page.getByRole('button', { name: 'Reply', exact: true }).first().click();
+    await page.getByRole('textbox', { name: 'Reply text' }).waitFor();
+    await page.screenshot({ path: screenshotDir + '/reply-en-dark.png' });
+    await page.goto(base + '/profile');
+    await choice('Appearance', 'System').click();
+    await display('en', false);
+    await choice('Language', 'System').click();
+    await display('zh-CN', false);
+    await choice('界面语言', '简体中文').click();
+    await setSystemLanguage('ja-JP');
+    await display('zh-CN', false);
+    await choice('界面语言', '跟随系统').click();
+    await display('en', false);
+    await page.screenshot({ path: screenshotDir + '/settings-en-light.png' });
+    console.log('System changes, overrides, persistence, English UI and original content passed');
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ passed: true, checked: ['official icons', 'wrapping names', 'board info secondary page', 'subforum selection/rollback', 'collection routing', 'title size persistence', 'body size independence', 'return scroll', 'profile GitHub link', 'owner filter pagination/race/errors', '320/393/430/1280 layout'], screenshots: screenshotDir, requests: requests.length }, null, 2));
   } catch (error) {

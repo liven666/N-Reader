@@ -3,6 +3,8 @@ package com.liven666.nreader;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -36,7 +38,10 @@ import java.util.List;
 import java.util.Map;
 
 public class NgaLoginActivity extends ComponentActivity {
-    private static final int SURFACE = Color.rgb(255, 253, 245);
+    private LinearLayout root;
+    private TextView label, host;
+    private int noticeText;
+    private final List<ImageButton> controls = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<WebView> popups = new ArrayList<>();
     private WebView webView;
@@ -56,21 +61,18 @@ public class NgaLoginActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         setResult(RESULT_CANCELED);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(SURFACE);
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.addView(icon(android.R.drawable.ic_menu_revert, R.string.nga_login_back, this::goBack));
         LinearLayout title = new LinearLayout(this);
         title.setOrientation(LinearLayout.VERTICAL);
-        TextView label = new TextView(this);
-        label.setText(R.string.nga_login_title);
-        label.setTextColor(Color.rgb(31, 41, 55));
+        label = new TextView(this);
         label.setTextSize(16);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
-        TextView host = new TextView(this);
+        host = new TextView(this);
         host.setText("bbs.nga.cn");
         host.setTextSize(11);
         host.setSingleLine(true);
@@ -86,7 +88,6 @@ public class NgaLoginActivity extends ComponentActivity {
         root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
         notice = new TextView(this);
         notice.setTextSize(13);
-        notice.setTextColor(Color.rgb(185, 28, 28));
         notice.setPadding(dp(12), dp(8), dp(12), dp(8));
         notice.setVisibility(View.GONE);
         root.addView(notice);
@@ -161,7 +162,7 @@ public class NgaLoginActivity extends ComponentActivity {
         });
         root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
-        SystemBarInsets.install(getWindow(), root, SURFACE, false);
+        updateToolbar();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { goBack(); }
         });
@@ -176,10 +177,13 @@ public class NgaLoginActivity extends ComponentActivity {
 
     private boolean showJsDialog(String url, String message, JsResult result, boolean confirm) {
         if (!NgaLoginPolicy.isTrustedLoginUrl(url) || isFinishing()) { result.cancel(); return true; }
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(R.string.nga_login_title)
-            .setMessage(message).setPositiveButton(android.R.string.ok, (ignored, which) -> result.confirm())
+        Context ui = ReaderPreferencesPlugin.ui(this);
+        int style = ReaderPreferencesPlugin.isDark(ui.getResources().getConfiguration())
+            ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert;
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this, style).setTitle(ui.getString(R.string.nga_login_title))
+            .setMessage(message).setPositiveButton(ui.getString(android.R.string.ok), (ignored, which) -> result.confirm())
             .setOnCancelListener(ignored -> result.cancel());
-        if (confirm) dialog.setNegativeButton(android.R.string.cancel, (ignored, which) -> result.cancel());
+        if (confirm) dialog.setNegativeButton(ui.getString(android.R.string.cancel), (ignored, which) -> result.cancel());
         activeDialog = dialog.show();
         return true;
     }
@@ -206,8 +210,29 @@ public class NgaLoginActivity extends ComponentActivity {
     }
 
     private void showNotice(int text) {
-        notice.setText(text);
+        noticeText = text;
+        notice.setText(ReaderPreferencesPlugin.ui(this).getString(text));
         notice.setVisibility(View.VISIBLE);
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        updateToolbar();
+    }
+
+    private void updateToolbar() {
+        Context ui = ReaderPreferencesPlugin.applyBars(this, root);
+        label.setText(ui.getString(R.string.nga_login_title));
+        label.setTextColor(ui.getColor(R.color.reader_text));
+        host.setTextColor(ui.getColor(R.color.reader_text));
+        notice.setTextColor(ui.getColor(R.color.reader_error));
+        if (noticeText != 0) notice.setText(ui.getString(noticeText));
+        for (ImageButton button : controls) {
+            button.setColorFilter(ui.getColor(R.color.reader_accent));
+            String description = ui.getString((int) button.getTag());
+            button.setContentDescription(description);
+            if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(description);
+        }
     }
 
     private void goBack() {
@@ -217,10 +242,9 @@ public class NgaLoginActivity extends ComponentActivity {
     private ImageButton icon(int image, int description, Runnable action) {
         ImageButton button = new ImageButton(this);
         button.setImageResource(image);
-        button.setColorFilter(Color.rgb(180, 83, 9));
         button.setBackgroundColor(Color.TRANSPARENT);
-        button.setContentDescription(getString(description));
-        if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(getString(description));
+        button.setTag(description);
+        controls.add(button);
         button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(48)));
         button.setOnClickListener(ignored -> action.run());
         return button;

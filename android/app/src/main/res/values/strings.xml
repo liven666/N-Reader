@@ -6,6 +6,7 @@
     <string name="custom_url_scheme">com.liven666.nreader</string>
     <string name="nga_login_title">NGA 官网登录</string>
     <string name="nga_login_back">返回</string>
+    <string name="reader_done">完成</string>
     <string name="nga_login_refresh">刷新登录页</string>
     <string name="nga_login_done">检查登录状态</string>
     <string name="nga_login_close">取消登录</string>

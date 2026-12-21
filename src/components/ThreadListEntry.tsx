@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import React, { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Clock, MessageSquare, Pin } from 'lucide-react';
@@ -24,22 +25,23 @@ interface EntryProps {
 }
 
 export default function ThreadListEntry({ thread, groupedThreads, expanded = true, onToggle, onNavigate }: EntryProps) {
+  const { t, locale } = useI18n();
   const { titleFontSize } = useSettings();
   const panelId = useId();
   const boardId = thread.targetBoardId;
   const canExpand = !!boardId && !!groupedThreads?.length;
   const rowId = `thread-${thread.id}`;
-  const title = decodeNgaText(thread.title);
+  const title = decodeNgaText(thread.title) || t('无标题');
   const time = new Date(thread.createdAt);
 
   const summary = <>
     <h2 className={`${titleFontClasses[titleFontSize]} font-medium text-gray-900 dark:text-gray-100 leading-snug mb-2 break-words`}>
-      {thread.isSticky && <Pin aria-label="置顶" className="w-3.5 h-3.5 inline-block text-red-600 mr-1 align-baseline" />}
+      {thread.isSticky && <Pin aria-label={t('置顶')} className="w-3.5 h-3.5 inline-block text-red-600 mr-1 align-baseline" />}
       {title}
     </h2>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-      <span className="break-all">{thread.author}</span>
-      {Number.isFinite(time.getTime()) && <span className="inline-flex items-center gap-1"><Clock size={14} />{formatDistanceToNow(time, { addSuffix: true, locale: zhCN })}</span>}
+      <span className="break-all">{thread.author || t('匿名')}</span>
+      {Number.isFinite(time.getTime()) && <span className="inline-flex items-center gap-1"><Clock size={14} />{formatDistanceToNow(time, { addSuffix: true, locale: locale === 'zh-CN' ? zhCN : undefined })}</span>}
       <span className="inline-flex items-center gap-1 ml-auto"><MessageSquare size={14} />{thread.replyCount}</span>
     </div>
   </>;
@@ -52,8 +54,8 @@ export default function ThreadListEntry({ thread, groupedThreads, expanded = tru
     <div className="flex items-start pl-1">
       <button
         type="button"
-        aria-label={`${expanded ? '收起' : '展开'}${title}`}
-        title={`${expanded ? '收起' : '展开'}${title}`}
+        aria-label={t(expanded ? '收起{0}' : '展开{0}', title)}
+        title={t(expanded ? '收起{0}' : '展开{0}', title)}
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={onToggle}
@@ -63,7 +65,7 @@ export default function ThreadListEntry({ thread, groupedThreads, expanded = tru
       </button>
       <Link to={target} onClick={onNavigate} className={`${linkClasses} flex-1 min-w-0 pl-0`}>{summary}</Link>
     </div>
-    <div id={panelId} role="region" aria-label={`${title}帖子列表`} hidden={!expanded} className="ml-5 border-l-2 border-amber-200 dark:border-zinc-700">
+    <div id={panelId} role="region" aria-label={t('{0}帖子列表', title)} hidden={!expanded} className="ml-5 border-l-2 border-amber-200 dark:border-zinc-700">
       <div className="divide-y divide-gray-100 dark:divide-zinc-800/50">
         {groupedThreads.map(child => <ThreadListEntry
           key={`${child.id}:${child.targetBoardId || ''}`}

@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import React, { useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import NgaImage from "./NgaImage";
@@ -35,6 +36,7 @@ const centerBetween = (first: PointerPosition, second: PointerPosition) => ({
 });
 
 export default function ImageViewer({ src, alt = "Image preview", onClose }: ImageViewerProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
   const pointersRef = useRef(new Map<number, PointerPosition>());
@@ -287,7 +289,7 @@ export default function ImageViewer({ src, alt = "Image preview", onClose }: Ima
       )}
 
       {loadFailed ? (
-        <div className="px-6 text-center text-sm text-white/70">图片加载失败</div>
+        <div className="px-6 text-center text-sm text-white/70">{t('图片加载失败')}</div>
       ) : (
         <NgaImage
           ref={imageRef}
@@ -306,7 +308,7 @@ export default function ImageViewer({ src, alt = "Image preview", onClose }: Ima
       <button
         type="button"
         aria-label="Close image preview"
-        title="关闭"
+        title={t('关闭')}
         className="absolute right-3 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white shadow-lg backdrop-blur-sm transition-colors hover:bg-black/80"
         style={{ top: "calc(env(safe-area-inset-top, 0px) + 0.75rem)" }}
         onPointerDown={(event) => event.stopPropagation()}
@@ -326,7 +328,7 @@ export default function ImageViewer({ src, alt = "Image preview", onClose }: Ima
         <button
           type="button"
           aria-label="Zoom out"
-          title="缩小"
+          title={t('缩小')}
           disabled={transform.scale <= MIN_SCALE}
           className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/10 disabled:opacity-35"
           onClick={() => changeZoom(-ZOOM_STEP)}
@@ -339,7 +341,7 @@ export default function ImageViewer({ src, alt = "Image preview", onClose }: Ima
         <button
           type="button"
           aria-label="Zoom in"
-          title="放大"
+          title={t('放大')}
           disabled={transform.scale >= MAX_SCALE}
           className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/10 disabled:opacity-35"
           onClick={() => changeZoom(ZOOM_STEP)}
@@ -349,7 +351,7 @@ export default function ImageViewer({ src, alt = "Image preview", onClose }: Ima
         <button
           type="button"
           aria-label="Reset zoom"
-          title="还原"
+          title={t('还原')}
           disabled={transform.scale === MIN_SCALE && transform.x === 0 && transform.y === 0}
           className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-white/10 disabled:opacity-35"
           onClick={resetView}

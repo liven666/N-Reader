@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronsDown, ChevronsUp, Loader2, RefreshCw, Search, X } from 'lucide-react';
@@ -15,6 +16,7 @@ const ThreadSearch = lazy(() => import('./ThreadSearch'));
 const EXPANSIONS_KEY = 'nreader_forum_drawers_v1';
 
 export default function ForumDirectory() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
@@ -42,7 +44,7 @@ export default function ForumDirectory() {
       const next = await getForumCatalog(force);
       if (request === seq.current) setCatalog(next);
     } catch (err) {
-      if (request === seq.current) setError(err instanceof Error ? err.message : '目录加载失败');
+      if (request === seq.current) setError(err instanceof Error ? err.message : t('目录加载失败'));
     } finally {
       if (request === seq.current) setRefreshing(false);
     }
@@ -57,7 +59,7 @@ export default function ForumDirectory() {
   const categories = catalog?.categories;
   const selected = saved ? undefined : categories?.find(category => category.id === categoryId) || categories?.[0];
   const active = selected?.id || (saved ? 'saved' : categoryId);
-  const views = [{ id: 'saved', name: '收藏/热门' }, ...categories || []];
+  const views = [{ id: 'saved', name: t('收藏/热门') }, ...categories || []];
   const groups = selected?.sections.filter(section => section.name !== selected.name) || [];
   const anyExpanded = groups.some(section => expansions[section.id]);
   const toggleAll = () => setExpansions(previous => ({
@@ -99,7 +101,7 @@ export default function ForumDirectory() {
   };
   const back = () => window.history.state?.idx > 0 ? navigate(-1) : navigate('/', { replace: true });
   const searchIcon = <Search size={21} />;
-  const spinner = <div role="status" aria-label="正在加载" className="grid place-items-center p-8"><Loader2 size={22} className="animate-spin text-amber-600" /></div>;
+  const spinner = <div role="status" aria-label={t('正在加载')} className="grid place-items-center p-8"><Loader2 size={22} className="animate-spin text-amber-600" /></div>;
 
   if (searching) return <Suspense fallback={spinner}>
     <ThreadSearch controls={controls} hot={hot} categories={categories || []} onBack={back} />
@@ -108,20 +110,20 @@ export default function ForumDirectory() {
 
   return <div className="reader-page">
     <header className="reader-bar border-b-0">
-      {picking ? <button aria-label="返回" title="返回" className="reader-icon" onClick={back}><ArrowLeft size={21} /></button>
+      {picking ? <button aria-label={t('返回')} title={t('返回')} className="reader-icon" onClick={back}><ArrowLeft size={21} /></button>
         : <img src={logo} alt="" className="ml-1 h-8 w-8 rounded-lg" />}
-      <h1 className="min-w-0 flex-1 text-xl font-bold">{picking ? '论坛专区' : 'N-Reader'}</h1>
-      {!saved && !query && !!groups.length && <button aria-label={anyExpanded ? '收起全部分组' : '展开全部分组'}
-        title={anyExpanded ? '收起全部分组' : '展开全部分组'} onClick={toggleAll} className="reader-icon">
+      <h1 className="min-w-0 flex-1 text-xl font-bold">{picking ? t('论坛专区') : 'N-Reader'}</h1>
+      {!saved && !query && !!groups.length && <button aria-label={anyExpanded ? t('收起全部分组') : t('展开全部分组')}
+        title={anyExpanded ? t('收起全部分组') : t('展开全部分组')} onClick={toggleAll} className="reader-icon">
         {anyExpanded ? <ChevronsUp size={20} /> : <ChevronsDown size={20} />}
       </button>}
-      <button className="reader-icon" aria-label="刷新论坛目录" title="刷新论坛目录"
+      <button className="reader-icon" aria-label={t('刷新论坛目录')} title={t('刷新论坛目录')}
         disabled={refreshing || controls.loading || !!controls.pending} onClick={() => { void refresh(true); void controls.refresh(); }}>
         <RefreshCw size={19} className={refreshing || controls.loading ? 'animate-spin' : ''} />
       </button>
-      {!picking && <Link className="reader-icon" to="/search" aria-label="搜索板块或帖子" title="搜索板块或帖子">{searchIcon}</Link>}
+      {!picking && <Link className="reader-icon" to="/search" aria-label={t('搜索板块或帖子')} title={t('搜索板块或帖子')}>{searchIcon}</Link>}
     </header>
-    <nav role="tablist" aria-label="论坛分区" className="reader-tabs" onKeyDown={event => {
+    <nav role="tablist" aria-label={t('论坛分区')} className="reader-tabs" onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const index = views.findIndex(view => view.id === active);
@@ -134,24 +136,24 @@ export default function ForumDirectory() {
         className="reader-tab" onClick={() => choose(view.id)}>{view.name}</button>)}
     </nav>
     {error && <div role="alert" className="flex items-center justify-between gap-2 px-4 text-xs text-red-600">
-      {catalog ? '目录更新失败，正在使用缓存' : '目录加载失败'}<button className="reader-action" onClick={() => void refresh(true)}>重试</button>
+      {catalog ? t('目录更新失败，正在使用缓存') : t('目录加载失败')}<button className="reader-action" onClick={() => void refresh(true)}>{t('重试')}</button>
     </div>}
     {saved ? <BoardList controls={controls} hotBoards={hot} contexts={contexts}
       directoryHref={`/forums?category=${categories?.[0]?.id || 'other'}`} /> : <>
       {(picking || params.has('q')) && <div className="px-4 py-2">
         <div className="reader-input">
           <Search size={17} />
-          <input type="search" aria-label="搜索论坛专区" placeholder="搜索专区名称或 ID" value={query}
+          <input type="search" aria-label={t('搜索论坛专区')} placeholder={t('搜索专区名称或 ID')} value={query}
             onChange={event => setParams({ category: active, q: event.target.value }, { replace: true })} />
-          {query && <button aria-label="清空专区搜索" title="清空专区搜索" className="p-2" onClick={() => choose(active)}><X size={17} /></button>}
+          {query && <button aria-label={t('清空专区搜索')} title={t('清空专区搜索')} className="p-2" onClick={() => choose(active)}><X size={17} /></button>}
         </div>
       </div>}
       <div ref={scroller} className="reader-scroll pb-4">
-        {!controls.uid ? <LoginLink label="登录后同步 NGA 收藏" /> : controls.error && <LoadError error={controls.error} retry={() => void controls.refresh()} />}
+        {!controls.uid ? <LoginLink label={t('登录后同步 NGA 收藏')} /> : controls.error && <LoadError error={controls.error} retry={() => void controls.refresh()} />}
         {!catalog && refreshing ? spinner : query.trim() ? <>
-          <h2 className="reader-section">搜索结果 · {matches.length}</h2>
+          <h2 className="reader-section">{t('搜索结果')} · {matches.length}</h2>
           {matches.map(board => <ForumBoardRow key={board.id} {...controls.actions(board)} subtitle={contexts.get(board.id)} />)}
-          {!matches.length && <p className="reader-note">没有找到相关专区</p>}
+          {!matches.length && <p className="reader-note">{t('没有找到相关专区')}</p>}
         </> : selected?.sections.map(section => {
           const rows = () => section.boards.map(board => <ForumBoardRow key={board.id} {...controls.actions(board)} />);
           const open = Boolean(expansions[section.id]);

@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ChevronDown, ChevronRight, Loader2, RefreshCw } from "lucide-react";
@@ -18,11 +19,13 @@ interface InfoState {
 }
 
 export default function BoardInfo() {
+  const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
-  return id ? <InfoPage key={id} id={id} /> : <div className="p-8 text-center">板块不存在</div>;
+  return id ? <InfoPage key={id} id={id} /> : <div className="p-8 text-center">{t('板块不存在')}</div>;
 }
 
 function InfoPage({ id }: { id: string; key?: string }) {
+  const { t, feedback: translateStatus } = useI18n();
   const navigate = useNavigate();
   const uid = activeNgaUser() || 'guest';
   const { list: listCacheKey, info: cacheKey } = boardKeys(uid, id);
@@ -57,7 +60,7 @@ function InfoPage({ id }: { id: string; key?: string }) {
       setData(next);
       setHeaderContent(null);
     } catch (err: any) {
-      if (request === requestSeq.current) setError(err.message || '板块信息加载失败');
+      if (request === requestSeq.current) setError(err.message || t('板块信息加载失败'));
     } finally {
       if (request === requestSeq.current) setLoading(false);
     }
@@ -91,7 +94,7 @@ function InfoPage({ id }: { id: string; key?: string }) {
       const next = await getBoardPage(id, 1, true);
       if (request === requestSeq.current) setData(next);
     } catch (err: any) {
-      if (request === requestSeq.current) setSelectionError(`${saved ? '设置已保存，刷新失败: ' : ''}${err.message || '子板块设置失败'}`);
+      if (request === requestSeq.current) setSelectionError(saved ? t('设置已保存，刷新失败: {0}', translateStatus(err.message || '子板块设置失败')) : err.message || '子板块设置失败');
     } finally {
       selectionInFlight.current = false;
       if (request === requestSeq.current) setPendingSubBoard(null);
@@ -106,19 +109,19 @@ function InfoPage({ id }: { id: string; key?: string }) {
   return (
     <div className="reader-page">
       <header className="reader-bar">
-        <button aria-label="返回" title="返回" onClick={goBack} className="reader-icon"><ArrowLeft size={20} /></button>
-        <h1 className="flex-1 text-base font-bold">板块信息</h1>
-        <button aria-label="刷新板块信息" title="刷新板块信息" onClick={() => void loadInfo(true)} disabled={loading || pendingSubBoard !== null} className="reader-icon"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
+        <button aria-label={t('返回')} title={t('返回')} onClick={goBack} className="reader-icon"><ArrowLeft size={20} /></button>
+        <h1 className="flex-1 text-base font-bold">{t('板块信息')}</h1>
+        <button aria-label={t('刷新板块信息')} title={t('刷新板块信息')} onClick={() => void loadInfo(true)} disabled={loading || pendingSubBoard !== null} className="reader-icon"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
       </header>
       <div ref={scrollRef} className="reader-scroll">
         {loading && !data && <div role="status" className="flex justify-center p-12"><Loader2 className="h-8 w-8 animate-spin text-amber-500" /></div>}
         {error && <LoadError error={error} retry={() => void loadInfo(true)} />}
         {data && <>
-          <h2 className="px-4 py-4 text-base font-semibold break-words border-b border-gray-200 dark:border-zinc-800">{data.board.name || '板块详情'}</h2>
+          <h2 className="px-4 py-4 text-base font-semibold break-words border-b border-gray-200 dark:border-zinc-800">{data.board.name || t('板块详情')}</h2>
           {(data.header || data.headerThreadId) && <BoardHeader key={`${id}:${data.headerThreadId}`} content={data.header} threadId={data.headerThreadId} open={headerOpen} setOpen={setHeaderOpen} postContent={headerContent} setPostContent={setHeaderContent} />}
           {data.subBoards.length > 0 && <section className="border-b border-gray-200 dark:border-zinc-800">
             <button aria-expanded={subBoardsOpen} aria-controls="sub-board-list" onClick={() => setSubBoardsOpen(!subBoardsOpen)} className="flex items-center justify-between w-full px-4 py-3 text-sm font-medium">
-              <span>子板块 <span className="text-gray-500">{data.subBoards.length}</span></span>
+              <span>{t('子板块')} <span className="text-gray-500">{data.subBoards.length}</span></span>
               {subBoardsOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
             </button>
             {subBoardsOpen && <div id="sub-board-list" className="divide-y divide-gray-200/60 dark:divide-zinc-800">
@@ -129,13 +132,13 @@ function InfoPage({ id }: { id: string; key?: string }) {
                   <ChevronRight size={16} className="shrink-0 text-gray-400" />
                 </Link>
                 {subBoard.selectable && <label className="min-w-11 min-h-11 shrink-0 flex items-center justify-center cursor-pointer">
-                  {pendingSubBoard === subBoard.id ? <Loader2 size={18} className="animate-spin" /> : <input type="checkbox" aria-label={`显示${subBoard.name}的主题`} checked={subBoard.selected} disabled={loading || pendingSubBoard !== null} onChange={event => void toggleSubBoard(subBoard, event.target.checked)} className="w-5 h-5 accent-amber-600" />}
+                  {pendingSubBoard === subBoard.id ? <Loader2 size={18} className="animate-spin" /> : <input type="checkbox" aria-label={t('显示{0}的主题', subBoard.name)} checked={subBoard.selected} disabled={loading || pendingSubBoard !== null} onChange={event => void toggleSubBoard(subBoard, event.target.checked)} className="w-5 h-5 accent-amber-600" />}
                 </label>}
               </div>)}
             </div>}
-            {selectionError && <p role="alert" className="px-4 pb-3 text-sm text-red-600">{selectionError}</p>}
+            {selectionError && <p role="alert" className="px-4 pb-3 text-sm text-red-600">{translateStatus(selectionError)}</p>}
           </section>}
-          {!data.header && !data.headerThreadId && data.subBoards.length === 0 && <p className="p-8 text-center text-sm text-gray-500">暂无板头与子板块信息</p>}
+          {!data.header && !data.headerThreadId && data.subBoards.length === 0 && <p className="p-8 text-center text-sm text-gray-500">{t('暂无板头与子板块信息')}</p>}
         </>}
       </div>
     </div>

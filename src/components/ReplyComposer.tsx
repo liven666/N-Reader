@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { useRef, useState } from 'react';
 import { Loader2, Send, Smile } from 'lucide-react';
 import { ngaSmileGroups, type NgaSmileGroupKey } from '../utils/acEmoticons';
@@ -17,6 +18,7 @@ interface Props {
 }
 
 export default function ReplyComposer({ uid, thread, target, close, submitting, submit }: Props) {
+  const { t, feedback: translateStatus } = useI18n();
   const key = draftKey(uid, thread, target);
   const [text, setText] = useState(() => readView<string>(key) || '');
   const [error, setError] = useState('');
@@ -45,29 +47,29 @@ export default function ReplyComposer({ uid, thread, target, close, submitting, 
     if (!text.trim() || submitting) return;
     setError('');
     try { await submit(text, target?.id); }
-    catch (err) { setError(err instanceof Error ? err.message : '发送失败，请稍后重试'); }
+    catch (err) { setError(err instanceof Error ? err.message : t('发送失败，请稍后重试')); }
   };
 
-  return <ReaderSheet title={target ? `回复 ${target.author} · 第 ${target.floor} 楼` : '发表回复'} close={close}>
+  return <ReaderSheet title={target ? t('回复 {0} · 第 {1} 楼', target.author || t('匿名'), target.floor) : t('发表回复')} close={close}>
     <div className="px-4 pb-3 pt-2">
-      <textarea ref={input} autoFocus disabled={submitting} aria-label="回复内容" placeholder="在此输入回复内容..."
+      <textarea ref={input} autoFocus disabled={submitting} aria-label={t('回复内容')} placeholder={t('在此输入回复内容...')}
         value={text} onChange={event => edit(event.target.value)}
         className="block h-32 max-h-[25dvh] min-h-20 w-full resize-none bg-transparent py-1 text-base leading-relaxed outline-none" />
-      {error && <p role="alert" className="break-words py-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p role="alert" className="break-words py-2 text-sm text-red-600 dark:text-red-400">{translateStatus(error)}</p>}
       <div className="flex items-center gap-2 border-t border-stone-200 pt-2 dark:border-zinc-800">
         <button type="button" aria-pressed={!!group} className="reader-action" onClick={() => setGroup(group ? null : 'ac')}>
-          <Smile size={20} />表情
+          <Smile size={20} />{t('表情')}
         </button>
         <span className="mr-auto text-xs text-zinc-400">{text.length}</span>
         <button disabled={submitting || !text.trim()} onClick={() => void send()}
           className="inline-flex h-10 items-center gap-2 rounded-md bg-amber-700 px-4 text-sm font-semibold text-white disabled:opacity-40">
-          {submitting ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}发送
+          {submitting ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}{t('发送')}
         </button>
       </div>
       {selection && <>
         <div className="reader-tabs">
           {ngaSmileGroups.map(item => <button key={item.key} aria-pressed={item.key === group}
-            onClick={() => setGroup(item.key)} className="reader-tab">{item.label}</button>)}
+            onClick={() => setGroup(item.key)} className="reader-tab">{t(item.label)}</button>)}
         </div>
         <div className="grid max-h-40 grid-cols-7 gap-1 overflow-y-auto overscroll-contain py-2">
           {selection.smiles.map(smile => <button key={smile.code} title={smile.name} disabled={submitting}

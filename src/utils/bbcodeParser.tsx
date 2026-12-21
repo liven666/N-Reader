@@ -1,3 +1,4 @@
+import { useI18n, translator, type Translate } from '../i18n';
 import React, { useState } from 'react';
 import { parse } from '@bbob/parser';
 import { ChevronRight, ChevronDown, Dices } from 'lucide-react';
@@ -8,6 +9,7 @@ import { decodeNgaText } from './ngaText';
 import { toHttpUrl } from './internalLinks';
 
 export function Collapse({ title, children }: { title: string, children: React.ReactNode, key?: React.Key }) {
+  const { t } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   return (
     <div className="my-3 border border-gray-200 dark:border-zinc-700 rounded-lg overflow-hidden shadow-sm">
@@ -15,7 +17,7 @@ export function Collapse({ title, children }: { title: string, children: React.R
         onClick={() => setIsOpen(!isOpen)} 
         className="w-full flex items-center justify-between p-3 bg-[#FFF9E6] dark:bg-zinc-800/80 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-[#FDF4D4] dark:hover:bg-zinc-700 transition-colors"
       >
-        <span className="truncate pr-4">{decodeNgaText(title) || '点击展开隐藏内容'}</span>
+        <span className="truncate pr-4">{decodeNgaText(title) || t('点击展开隐藏内容')}</span>
         {isOpen ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
       </button>
       {isOpen && (
@@ -49,11 +51,11 @@ function isBlock(node: BbNode, depth = 0): boolean {
   return typeof node !== 'string' && depth < 64 && (blockTags.has(node.tag.toLowerCase()) || node.content.some(child => isBlock(child, depth + 1)));
 }
 
-export function parseBBCode(text: string, onImageClick?: (url: string) => void): React.ReactNode {
+export function parseBBCode(text: string, onImageClick?: (url: string) => void, t: Translate = translator('zh-CN').t): React.ReactNode {
   if (!text) return null;
   const source = text.replace(/<br\s*\/?>/gi, '\n').replace(/\r\n?/g, '\n')
     .replace(/\[pid=[\d\s,]+\]Reply\[\/pid\]\s*/gi, '')
-    .replace(/Post by (\[uid=[\d\s]+\].*?\[\/uid\])\s*\((.*?)\):/gi, '回复 $1 ($2):');
+    .replace(/Post by (\[uid=[\d\s]+\].*?\[\/uid\])\s*\((.*?)\):/gi, t('回复 $1 ($2):'));
   // Parse nesting before rendering: earlier inline replacements split outer size/list tags.
   const ast = parse(source, { onlyAllowTags: allowedTags, contextFreeTags: ['*'] }) as unknown as BbNode[];
 
@@ -151,8 +153,8 @@ export function parseBBCode(text: string, onImageClick?: (url: string) => void):
       case 'img': {
         const src = normalizeNgaImageUrl(decodeNgaText(textContent(node.content)));
         if (!toHttpUrl(src, 'https://bbs.nga.cn/')) return null;
-        return <button type="button" aria-label="查看大图" className="my-2 block max-w-full cursor-zoom-in overflow-hidden rounded-md bg-transparent p-0 text-left shadow-sm" onClick={() => onImageClick?.(src)}>
-          <NgaImage src={src} alt="帖子图片" className="block max-w-full object-contain" referrerPolicy="no-referrer" loading="lazy" />
+        return <button type="button" aria-label={t('查看大图')} className="my-2 block max-w-full cursor-zoom-in overflow-hidden rounded-md bg-transparent p-0 text-left shadow-sm" onClick={() => onImageClick?.(src)}>
+          <NgaImage src={src} alt={t('帖子图片')} className="block max-w-full object-contain" referrerPolicy="no-referrer" loading="lazy" />
         </button>;
       }
       default: return children();

@@ -1,7 +1,9 @@
+import { useI18n } from '../i18n';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
 export default function ReaderSheet({ title, children, close }: { title: string; children?: ReactNode; close: () => void }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -15,7 +17,7 @@ export default function ReaderSheet({ title, children, close }: { title: string;
     <div>
       <header className="reader-bar sticky top-0 z-10 bg-[#fffdf6] dark:bg-zinc-900">
         <h2 className="min-w-0 flex-1 truncate pl-1 text-base font-semibold">{title}</h2>
-        <button className="reader-icon" onClick={close} title="关闭" aria-label="关闭"><X size={20} /></button>
+        <button className="reader-icon" onClick={close} title={t('关闭')} aria-label={t('关闭')}><X size={20} /></button>
       </header>
       {children}
     </div>

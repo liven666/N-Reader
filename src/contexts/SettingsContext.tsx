@@ -1,9 +1,15 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect } from 'react';
+import { applyDisplay, readPreferences, resolveDisplay, savePreferences, watchSystem, type Theme, type Language, type SystemDisplay } from './display';
+import { LocaleContext } from '../i18n';
 
 type FontSize = 'small' | 'medium' | 'large';
 type LineHeight = 'tight' | 'normal' | 'loose';
 
 interface SettingsContextType {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+  language: Language;
+  setLanguage: (language: Language) => void;
   fontSize: FontSize;
   setFontSize: (size: FontSize) => void;
   titleFontSize: FontSize;
@@ -14,7 +20,17 @@ interface SettingsContextType {
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
-export function SettingsProvider({ children }: { children: React.ReactNode }) {
+export function SettingsProvider({ children, initialSystem }: { children: React.ReactNode; initialSystem?: SystemDisplay }) {
+  const [preferences] = useState(readPreferences);
+  const [theme, setTheme] = useState(preferences.theme);
+  const [language, setLanguage] = useState(preferences.language);
+  const [system, setSystem] = useState(initialSystem ?? { dark: false, language: 'zh-CN' });
+  const { dark, locale } = resolveDisplay(theme, language, system);
+
+  useEffect(() => watchSystem(setSystem), []);
+  useLayoutEffect(() => applyDisplay({ dark, locale }), [dark, locale]);
+  useEffect(() => savePreferences(theme, language), [theme, language]);
+
   const [titleFontSize, setTitleFontSize] = useState<FontSize>(() => {
     const saved = localStorage.getItem('nreader_titleFontSize');
     return saved === 'small' || saved === 'large' ? saved : 'medium';
@@ -42,8 +58,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [lineHeight]);
 
   return (
-    <SettingsContext.Provider value={{ fontSize, setFontSize, titleFontSize, setTitleFontSize, lineHeight, setLineHeight }}>
-      {children}
+    <SettingsContext.Provider value={{ theme, setTheme, language, setLanguage, fontSize, setFontSize, titleFontSize, setTitleFontSize, lineHeight, setLineHeight }}>
+      <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>
     </SettingsContext.Provider>
   );
 }

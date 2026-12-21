@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 html,
 body,
@@ -28,15 +29,15 @@ body,
 }
 
 @layer base {
+  html { color-scheme: light; background: #fffdf6; }
+  html.dark { color-scheme: dark; background: #18181b; }
   body {
     background: #f2f3f5;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
   }
-  @media (prefers-color-scheme: dark) {
-    body { background: #09090b; color-scheme: dark; }
-  }
+  .dark body { background: #09090b; }
   button:not(:disabled), summary { cursor: pointer; }
   :focus-visible { outline: 2px solid #d97706; outline-offset: -2px; }
 }
@@ -52,6 +53,11 @@ body,
   .reader-section { @apply flex min-h-12 items-center gap-2 bg-[#f9f6e9] pl-4 pr-2 text-sm font-semibold text-zinc-700 dark:bg-zinc-950 dark:text-zinc-300; }
   .reader-action { @apply inline-flex min-h-10 items-center justify-center gap-1.5 px-2 text-sm font-medium text-amber-700 disabled:opacity-50 dark:text-amber-400; }
   .reader-list { @apply divide-y divide-stone-200/65 dark:divide-zinc-800; }
+  .reading-scale { width: 9.5rem; max-width: 100%; }
+  html:lang(en) .reading-scale { width: 11.75rem; }
+  @media (max-width: 22rem) {
+    html:lang(en) .reading-scale { width: 100%; }
+  }
   .reader-note { @apply px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400; }
   .reader-input { @apply flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 text-sm text-zinc-500 focus-within:border-amber-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400; }
   .reader-input input { @apply h-10 min-w-0 flex-1 appearance-none bg-transparent text-base text-zinc-900 outline-none placeholder:text-sm dark:text-zinc-100; }

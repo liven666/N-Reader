@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nga_login_title">NGA sign-in</string>
+    <string name="nga_login_back">Back</string>
+    <string name="reader_done">Done</string>
+    <string name="nga_login_refresh">Reload sign-in page</string>
+    <string name="nga_login_done">Check sign-in status</string>
+    <string name="nga_login_close">Cancel sign-in</string>
+    <string name="nga_login_incomplete">Finish signing in to NGA first.</string>
+    <string name="nga_login_unsupported">Unsupported link. Please use a sign-in option on the NGA website.</string>
+    <string name="nga_login_network_error">Cannot load NGA sign-in. Check your connection and refresh.</string>
+    <string name="nga_login_interrupted">Sign-in interrupted. Sign in again.</string>
+    <string name="nga_login_verify_failed">NGA could not verify sign-in. Check your connection or sign in again. Existing credentials have not changed.</string>
+    <string name="nga_session_read_failed">Cannot read saved credentials. Sign in again.</string>
+    <string name="nga_session_save_failed">Cannot save credentials. Try again.</string>
+    <string name="nga_logout_failed">Sign-out failed. Try again.</string>
+    <string name="nga_login_busy">Signing in. Please wait.</string>
+</resources>

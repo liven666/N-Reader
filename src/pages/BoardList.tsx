@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, ChevronUp, Flame, GripVertical, Loader2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export default function BoardList({ controls, directoryHref, hotBoards, contexts }: Props) {
+  const { t } = useI18n();
   const { uid, favorites, loading, error, actions, saveHot, reorder, refresh } = controls;
   const key = 'nreader_saved_view_' + (uid || 'guest');
   const [initial] = useState(() => readView<{ expanded: boolean; top: number }>(key));
@@ -45,8 +47,8 @@ export default function BoardList({ controls, directoryHref, hotBoards, contexts
   const section = (type: 'hot' | 'favorites', boards: Board[]) => {
     const hot = type === 'hot';
     const edit = editing === type;
-    const label = hot ? '热门板块' : '我的收藏';
-    const addLabel = hot ? '从论坛专区添加热门板块' : '从论坛专区添加收藏';
+    const label = hot ? t('热门板块') : t('我的收藏');
+    const addLabel = hot ? t('从论坛专区添加热门板块') : t('从论坛专区添加收藏');
     const Icon = hot ? Flame : Star;
     return <section>
       <div className="reader-section">
@@ -55,27 +57,27 @@ export default function BoardList({ controls, directoryHref, hotBoards, contexts
         {!!boards.length && <span className="text-xs font-normal tabular-nums text-zinc-500">{boards.length}</span>}
         <div className="ml-auto flex items-center">
           {(hot || uid) && <Link to={directoryHref} aria-label={addLabel} title={addLabel} className="reader-icon"><Plus size={19} /></Link>}
-          {!!boards.length && <button type="button" className="reader-action" aria-label={`${edit ? '完成编辑' : '编辑'}${label}`}
+          {!!boards.length && <button type="button" className="reader-action" aria-label={t(edit ? '完成编辑{0}' : '编辑{0}', label)}
             aria-pressed={edit} onClick={() => setEditing(edit ? null : type)}>
-            {edit ? <Check size={16} /> : <Pencil size={15} />}{edit ? '完成' : '编辑'}
+            {edit ? <Check size={16} /> : <Pencil size={15} />}{edit ? t('完成') : t('编辑')}
           </button>}
         </div>
       </div>
-      {!hot && !uid ? <LoginLink label="登录后同步 NGA 收藏" />
+      {!hot && !uid ? <LoginLink label={t('登录后同步 NGA 收藏')} />
         : !hot && loading && !boards.length ? <div className="grid min-h-16 place-items-center"><Loader2 role="status" size={20} className="animate-spin text-amber-600" /></div>
         : !hot && error ? <LoadError error={error} retry={() => void refresh()} />
-        : edit && boards.length ? <Suspense fallback={<div className="reader-note">正在打开编辑…</div>}>
+        : edit && boards.length ? <Suspense fallback={<div className="reader-note">{t('正在打开编辑…')}</div>}>
           <SortableList items={boards} onReorder={hot ? saveHot : reorder} droppableId={type} keyExtractor={board => board.id}
             renderItem={(board, _, handle) => <div className="flex min-h-16 items-center gap-2 border-b border-stone-100 bg-[#fffdf6] px-2 dark:border-zinc-800 dark:bg-zinc-900">
-              <div {...handle} className="reader-icon cursor-grab touch-none" aria-label={`排序：${board.name}`}><GripVertical size={20} /></div>
+              <div {...handle} className="reader-icon cursor-grab touch-none" aria-label={t('排序：{0}', board.name)}><GripVertical size={20} /></div>
               <BoardIcon board={board} className="h-8 w-8" />
               <span className="min-w-0 flex-1 break-words text-sm font-medium">{board.name}</span>
               {hot && <div className="flex">
-                <button className="reader-icon" aria-label={`编辑：${board.name}`} title="编辑" onClick={() => openEditor(board)}><Pencil size={16} /></button>
-                <button className="reader-icon text-red-500" aria-label={`移除：${board.name}`} title="移出热门" onClick={actions(board).onPin}><Trash2 size={17} /></button>
+                <button className="reader-icon" aria-label={t('编辑：{0}', board.name)} title={t('编辑')} onClick={() => openEditor(board)}><Pencil size={16} /></button>
+                <button className="reader-icon text-red-500" aria-label={t('移除：{0}', board.name)} title={t('移出热门')} onClick={actions(board).onPin}><Trash2 size={17} /></button>
               </div>}
             </div>} />
-        </Suspense> : !boards.length ? <Link to={directoryHref} className="reader-action w-full py-5"><Plus size={16} />{hot ? '添加热门板块' : '添加收藏'}</Link>
+        </Suspense> : !boards.length ? <Link to={directoryHref} className="reader-action w-full py-5"><Plus size={16} />{hot ? t('添加热门板块') : t('添加收藏')}</Link>
         : hot ? boards.map(board => <ForumBoardRow key={board.id} {...actions(board)} home
           subtitle={board.custom || contexts.get(board.id) === board.name ? board.description : contexts.get(board.id) || board.description} />)
         : <>
@@ -87,7 +89,7 @@ export default function BoardList({ controls, directoryHref, hotBoards, contexts
               </Link>)}
           </div>
           {boards.length > 10 && <button className="reader-action w-full" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? <><ChevronUp size={16} />收起</> : <><ChevronDown size={16} />展开全部 ({boards.length})</>}
+            {expanded ? <><ChevronUp size={16} />{t('收起')}</> : <><ChevronDown size={16} />{t('展开全部')} ({boards.length})</>}
           </button>}
         </>}
     </section>;

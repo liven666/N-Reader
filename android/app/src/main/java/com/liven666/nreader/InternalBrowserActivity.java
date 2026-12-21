@@ -2,7 +2,8 @@ package com.liven666.nreader;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.graphics.Color;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,10 +21,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class InternalBrowserActivity extends Activity {
-    private static final int SURFACE_COLOR = Color.rgb(255, 253, 245);
-    private static final int TEXT_COLOR = Color.rgb(31, 41, 55);
-    private static final int ACCENT_COLOR = Color.rgb(217, 119, 6);
-
+    private LinearLayout root;
+    private TextView back, title, close;
     private WebView webView;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -39,16 +38,14 @@ public class InternalBrowserActivity extends Activity {
         String uid = getIntent().getStringExtra("uid");
         String cid = getIntent().getStringExtra("cid");
 
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(SURFACE_COLOR);
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(8), dp(8), dp(8), dp(8));
-        toolbar.setBackgroundColor(SURFACE_COLOR);
 
-        TextView back = toolbarButton("Back");
+        back = toolbarButton();
         back.setOnClickListener(view -> {
             if (webView != null && webView.canGoBack()) {
                 webView.goBack();
@@ -57,16 +54,15 @@ public class InternalBrowserActivity extends Activity {
             }
         });
 
-        TextView title = new TextView(this);
+        title = new TextView(this);
         title.setText("N-Reader");
-        title.setTextColor(TEXT_COLOR);
         title.setTextSize(16);
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(true);
         toolbar.addView(back, new LinearLayout.LayoutParams(dp(72), dp(44)));
         toolbar.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1));
 
-        TextView close = toolbarButton("Done");
+        close = toolbarButton();
         close.setOnClickListener(view -> finish());
         toolbar.addView(close, new LinearLayout.LayoutParams(dp(72), dp(44)));
 
@@ -121,7 +117,7 @@ public class InternalBrowserActivity extends Activity {
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
         root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
-        SystemBarInsets.install(getWindow(), root, SURFACE_COLOR, false);
+        updateToolbar();
 
         webView.loadUrl(url);
     }
@@ -144,10 +140,23 @@ public class InternalBrowserActivity extends Activity {
         super.onDestroy();
     }
 
-    private TextView toolbarButton(String text) {
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (root != null) updateToolbar();
+    }
+
+    private void updateToolbar() {
+        Context ui = ReaderPreferencesPlugin.applyBars(this, root);
+        title.setTextColor(ui.getColor(R.color.reader_text));
+        back.setText(ui.getString(R.string.nga_login_back));
+        close.setText(ui.getString(R.string.reader_done));
+        back.setTextColor(ui.getColor(R.color.reader_accent));
+        close.setTextColor(ui.getColor(R.color.reader_accent));
+    }
+
+    private TextView toolbarButton() {
         TextView button = new TextView(this);
-        button.setText(text);
-        button.setTextColor(ACCENT_COLOR);
         button.setTextSize(14);
         button.setGravity(Gravity.CENTER);
         return button;

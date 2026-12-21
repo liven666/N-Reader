@@ -85,7 +85,7 @@ export async function getFavorBoards(forceRefresh = false): Promise<Board[]> {
   const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=forum_favor2&__act=forum_favor&action=get&__output=8`, 'GET', undefined, false, forceRefresh);
   
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
 
   const boardsData = Array.isArray(data.data) ? data.data[0] : (data.data?.["0"] || data.data || {});
@@ -111,7 +111,7 @@ export async function getBoardPage(boardId: string, page = 1, forceRefresh = fal
   const data = await fetchNga(`https://bbs.nga.cn/thread.php?${params}`, "GET", undefined, false, forceRefresh);
   
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
 
   return parseBoardPage(data.data || {}, boardId, page);
@@ -194,7 +194,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
   ], useGuest, false);
   
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
 
   const postsData = data.data?.__R || {};
@@ -224,7 +224,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
       id: p.pid?.toString(),
       threadId: p.tid?.toString(),
       floor: p.lou,
-      author: user?.username || p.authorid?.toString() || "匿名",
+      author: user?.username || p.authorid?.toString() || "",
       authorId: String(p.authorid ?? ''),
       avatar: avatar,
       content: String(p.content || ""),
@@ -241,7 +241,7 @@ export async function getPostsByThread(threadId: string, page = 1, useGuest = fa
     posts,
     totalPages: Number.isFinite(total) ? Math.max(page, Math.ceil(total / perPage))
       : !authorId && replyCount > 0 ? Math.max(page, Math.ceil((replyCount + 1) / perPage)) : null,
-    threadTitle: threadInfo.subject || "帖子详情",
+    threadTitle: threadInfo.subject || "",
     replyCount,
     authorId: String(threadInfo.authorid ?? posts.find(post => Number(post.floor) === 0)?.authorId ?? ''),
     hasMore: posts.length > 0 && (Number.isFinite(total) ? page * perPage < total :
@@ -254,7 +254,7 @@ export async function toggleFavorBoard(boardId: string, action: 'add' | 'del'): 
   params.set(boardId.startsWith('t') ? 'stid' : 'fid', boardId.replace(/^t/, ''));
   const data = await fetchNga(`https://bbs.nga.cn/nuke.php?${params}`);
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
   favorEpoch++;
   cachedFavorBoards = null;
@@ -277,7 +277,7 @@ export async function toggleFavorThread(threadId: string, action: 'add' | 'del')
   const data = await fetchNga(url, "POST", "");
   
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
   threadEpoch++;
   cachedFavorThreads = null;
@@ -286,8 +286,8 @@ export async function toggleFavorThread(threadId: string, action: 'add' | 'del')
 
 function parseThreadSummaries(rows: unknown): Thread[] {
   return asArray(rows).filter(row => row && /^\d+$/.test(String(row.tid))).map(row => ({
-    id: String(row.tid), boardId: String(row.fid ?? ''), title: String(row.subject || '无标题'),
-    author: String(row.author || '匿名'), replyCount: Number(row.replies) || 0, createdAt: toIsoDate(row.postdate),
+    id: String(row.tid), boardId: String(row.fid ?? ''), title: String(row.subject || ''),
+    author: String(row.author || ''), replyCount: Number(row.replies) || 0, createdAt: toIsoDate(row.postdate),
   }));
 }
 
@@ -299,7 +299,7 @@ export async function getFavorThreads(page = 1, forceRefresh = false): Promise<T
   const epoch = page === 1 ? ++threadEpoch : threadEpoch;
   const data = await fetchNga(`https://bbs.nga.cn/thread.php?favor=1&page=${page}&__output=8`, 'GET', undefined, false, forceRefresh);
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
 
   const threads = parseThreadSummaries(data.data?.__T);
@@ -313,7 +313,7 @@ export async function votePost(tid: string, pid: string, value: 1 | -1): Promise
   const postData = { step: 1 };
   const data = await fetchNga(`https://bbs.nga.cn/nuke.php?__lib=topic_recommend&__act=add&tid=${tid}&pid=${pid}&value=${value}&__output=8`, "POST", postData);
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
   clearResponses(url => url.includes(`read.php?tid=${tid}&`));
 }
@@ -329,7 +329,7 @@ export async function replyPost(tid: string, content: string, pid?: string): Pro
   const data = await fetchNga(`https://bbs.nga.cn/post.php?action=reply&__output=8`, "POST", postData);
   const errorMsg = getNgaError(data);
   if (errorMsg && !isPostSuccessMessage(errorMsg)) {
-    throw new Error(String(errorMsg) || "Unknown NGA error");
+    throw new Error(String(errorMsg) || "未知的 NGA 错误");
   }
   clearResponses(url => url.includes(`read.php?tid=${tid}&`));
 }
@@ -346,6 +346,8 @@ export interface Message {
   postId?: string;
   page?: number;
   messageId?: string;
+  replyTo?: string;
+  notification?: boolean;
 }
 
 export interface PrivateMessageEntry {
@@ -522,16 +524,16 @@ export async function checkIn(): Promise<CheckInResult> {
 
 function parseNotificationMessages(data: any): Message[] {
   const errorMsg = getNgaError(data);
-  if (errorMsg) throw new Error(errorMsg as string || "Unknown NGA error");
+  if (errorMsg) throw new Error(errorMsg as string || "未知的 NGA 错误");
 
   const groups = data.data?.["0"] || (Array.isArray(data.data) ? data.data[0] : data.data) || {};
   const messages: Message[] = [];
 
   asArray(groups["0"]).forEach((reply, index) => {
     if (!reply || typeof reply !== "object") return;
-    const authorName = String(reply["2"] || "有人");
-    const repliedName = String(reply["4"] || "你");
-    const subject = String(reply["5"] || "帖子");
+    const authorName = String(reply["2"] || "");
+    const repliedName = String(reply["4"] || "");
+    const subject = String(reply["5"] || "");
     const threadId = reply["6"]?.toString();
     const postId = reply["7"]?.toString();
     const page = Number(reply["10"]) || undefined;
@@ -542,8 +544,9 @@ function parseNotificationMessages(data: any): Message[] {
       id: `reply-${threadId}-${postId || index}-${reply["9"] || Date.now()}`,
       kind: "reply",
       from: authorName,
-      title: `回复：${subject}`,
-      content: `${authorName} 回复了 ${repliedName} 的发言`,
+      title: subject,
+      replyTo: repliedName,
+      content: "",
       createdAt,
       isRead: false,
       threadId,
@@ -554,7 +557,7 @@ function parseNotificationMessages(data: any): Message[] {
 
   asArray(groups["1"]).forEach((privateMessage, index) => {
     if (!privateMessage || typeof privateMessage !== "object") return;
-    const authorName = String(privateMessage["2"] || "未知用户");
+    const authorName = String(privateMessage["2"] || "");
     const messageId = privateMessage["6"]?.toString();
     const createdAt = toIsoDate(privateMessage["9"]);
     if (!messageId) return;
@@ -563,8 +566,9 @@ function parseNotificationMessages(data: any): Message[] {
       id: `private-${messageId}-${privateMessage["9"] || index}`,
       kind: "private",
       from: authorName,
-      title: `私信：${authorName}`,
-      content: "点击查看私信会话",
+      notification: true,
+      title: "",
+      content: "",
       createdAt,
       isRead: false,
       messageId,
@@ -573,7 +577,7 @@ function parseNotificationMessages(data: any): Message[] {
 
   asArray(groups["2"]).forEach((reaction, index) => {
     if (!reaction || typeof reaction !== "object") return;
-    const subject = String(reaction["5"] || "帖子");
+    const subject = String(reaction["5"] || "");
     const threadId = reaction["6"]?.toString();
     const postId = reaction["7"]?.toString();
     const createdAt = toIsoDate(reaction["9"]);
@@ -582,9 +586,9 @@ function parseNotificationMessages(data: any): Message[] {
     messages.push({
       id: `reaction-${threadId}-${postId || index}-${reaction["9"] || Date.now()}`,
       kind: "reaction",
-      from: "系统提醒",
-      title: `评价变化：${subject}`,
-      content: "你的发言有新的赞踩变化",
+      from: "",
+      title: subject,
+      content: "",
       createdAt,
       isRead: false,
       threadId,
@@ -629,7 +633,7 @@ export async function getPrivateMessageList(page = 1): Promise<Message[]> {
     `https://nga.178.com/nuke.php?${query}&__output=8`,
   ]);
   const errorMsg = getNgaError(data);
-  if (errorMsg) throw new Error(errorMsg as string || "Unknown NGA error");
+  if (errorMsg) throw new Error(errorMsg as string || "未知的 NGA 错误");
 
   const isConversation = (m: any) => m && typeof m === 'object' && /^[1-9]\d*$/.test(String(m.mid || m.tid || m.id));
   const rows = asArray(data.data);
@@ -642,8 +646,8 @@ export async function getPrivateMessageList(page = 1): Promise<Message[]> {
       return {
         id: `private-list-${messageId || index}`,
         kind: "private" as const,
-        from: String(m.from_username || m.lastposter || m.username || "未知用户"),
-        title: String(m.subject || "私信会话"),
+        from: String(m.from_username || m.lastposter || m.username || ""),
+        title: String(m.subject || ""),
         content: String(m.content || (typeof m.lastpost === 'string' ? m.lastpost : '') || ""),
         createdAt: toIsoDate(m.time || m.postdate || m.lastpostdate),
         isRead: m.is_read === 1 || m.read === 1,
@@ -671,7 +675,7 @@ function collectPrivateMessageEntries(value: any, output: PrivateMessageEntry[] 
     const createdAt = toIsoDate(firstNumber(value, ["postdate", "time", "timestamp", "dateline"]));
     output.push({
       id: firstString(value, ["pid", "id", "mid"]) || `pm-${output.length}`,
-      from: firstString(value, ["author", "authorname", "username", "from_username", "from", "name"]) || "未知用户",
+      from: firstString(value, ["author", "authorname", "username", "from_username", "from", "name"]) || "",
       content,
       createdAt,
     });
@@ -696,22 +700,13 @@ export async function getPrivateMessageThread(mid: string, page = 1): Promise<Pr
     `https://nga.178.com/nuke.php?${query}&__output=8`,
   ]);
   const errorMsg = getNgaError(data);
-  if (errorMsg) throw new Error(errorMsg as string || "Unknown NGA error");
+  if (errorMsg) throw new Error(errorMsg as string || "未知的 NGA 错误");
 
   const root = data.data || {};
   const messages = collectPrivateMessageEntries(root);
-  const title = firstString(root, ["subject", "title"]) || firstString(root[0], ["subject", "title"]) || `私信 #${mid}`;
+  const title = firstString(root, ["subject", "title"]) || firstString(root[0], ["subject", "title"]);
 
-  return {
-    id: mid,
-    title,
-    messages: messages.length > 0 ? messages : [{
-      id: `pm-${mid}`,
-      from: "系统",
-      content: "私信内容解析为空，请稍后重试或在 NGA 原站查看。",
-      createdAt: new Date().toISOString(),
-    }],
-  };
+  return { id: mid, title, messages };
 }
 
 export async function searchThreads(keyword: string, page = 1): Promise<Thread[]> {
@@ -723,7 +718,7 @@ export async function searchThreads(keyword: string, page = 1): Promise<Thread[]
   
   const data = await fetchNga(`https://bbs.nga.cn/thread.php?__output=8`, "POST", postData);
   if (data.error) {
-    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "Unknown NGA error");
+    throw new Error((typeof data.error === 'string' ? data.error : data.error[0]) || "未知的 NGA 错误");
   }
 
   return parseThreadSummaries(data.data?.__T);

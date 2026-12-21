@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCachedFavorBoards, getFavorBoards, toggleFavorBoard, type Board } from '../services/ngaApi';
 import { readHotBoards, saveHotBoards, setHotBoardPinned } from '../services/hotBoards';
@@ -7,6 +8,7 @@ import { readStringList } from '../services/viewState';
 const ORDER_KEY = 'nreader_favor_board_order';
 
 export function useBoards(notify: (message: string, error?: boolean) => void) {
+  const { t } = useI18n();
   const [uid] = useState(activeNgaUser);
   const [hot, setHot] = useState(readHotBoards);
   const [favorites, setFavorites] = useState(() => uid ? getCachedFavorBoards() : null);
@@ -32,7 +34,7 @@ export function useBoards(notify: (message: string, error?: boolean) => void) {
       const next = await getFavorBoards(force);
       if (seq.current === request) setFavorites(next);
     } catch (err) {
-      if (seq.current === request) setError(err instanceof Error ? err.message : '收藏加载失败');
+      if (seq.current === request) setError(err instanceof Error ? err.message : t('收藏加载失败'));
     } finally {
       if (seq.current === request) setLoading(false);
     }
@@ -51,9 +53,9 @@ export function useBoards(notify: (message: string, error?: boolean) => void) {
     try {
       await toggleFavorBoard(board.id, existing ? 'del' : 'add');
       setFavorites(previous => existing ? (previous || []).filter(item => item.id !== board.id) : [...(previous || []), board]);
-      notify(`${existing ? '已取消收藏' : '已收藏'}：${board.name}`);
+      notify(t(existing ? '已取消收藏：{0}' : '已收藏：{0}', board.name));
     } catch (err) {
-      notify(err instanceof Error ? err.message : '收藏失败', true);
+      notify(err instanceof Error ? err.message : t('收藏失败'), true);
     } finally {
       busy.current = false;
       setPending('');
@@ -63,18 +65,18 @@ export function useBoards(notify: (message: string, error?: boolean) => void) {
   const reorder = (boards: Board[]) => {
     const next = boards.map(board => board.id);
     try { localStorage.setItem(ORDER_KEY, JSON.stringify(next)); setOrder(next); }
-    catch { notify('未能保存排序', true); }
+    catch { notify(t('未能保存排序'), true); }
   };
   const saveHot = (boards: Board[]) => {
     try { setHot(saveHotBoards(boards)); return true; }
-    catch { notify('未能保存热门板块', true); return false; }
+    catch { notify(t('未能保存热门板块'), true); return false; }
   };
   const toggleHot = (board: Board) => {
     const pinned = !hotIds.has(board.id);
     try {
       setHot(setHotBoardPinned(board, pinned));
-      notify(`${pinned ? '已添加到首页热门' : '已移出首页热门'}：${board.name}`);
-    } catch { notify('未能保存热门板块', true); }
+      notify(t(pinned ? '已添加到首页热门：{0}' : '已移出首页热门：{0}', board.name));
+    } catch { notify(t('未能保存热门板块'), true); }
   };
 
   const actions = (board: Board) => ({
