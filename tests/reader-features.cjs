@@ -66,7 +66,20 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       ] } };
     } else if (url.pathname === '/read.php') {
       if (query.get('tid') === '99') result = { data: { __T: { subject: '板头帖', authorid: 42 }, __R: [{ pid: 0, authorid: 42, lou: 0, content: '[table][tr][td][b]版规与攻略[/b][/td][td][url=/read.php?tid=100]职业攻略索引[/url][/td][/tr][/table]' }] } };
-      else if (failJump && currentPage === 3) result = { error: ['模拟跳页失败'] };
+      else if (query.get('tid') === '777') {
+        const content = [
+          '[h][b]技能安排[/b][/h]',
+          '[quote][tid=100]Topic[/tid] [b]Post by [uid=7]团长[/uid] (今天):[/b] 注意站位[/quote]',
+          '[table][tr th][td]阶段[td]技能[td]时间[td]目标[td]处理[td]备注[tr][td]P1[td]分担[td]15秒[td]全团[td]集合[td]开盾[/table]',
+          '[collapse=详细步骤][list][*]先集合[*]再分散[/list][img50]./demo.png[/img][/collapse]',
+          '[tid=100]查看原帖[/tid]',
+        ].join('<br/>');
+        result = { data: {
+          __T: { subject: '副本攻略', authorid: 42, replies: 1 }, __U: { 42: { username: '楼主' }, 7: { username: '团长' } },
+          __R: [{ ...post(0, true), tid: 777, content }, { ...post(1, false), tid: 777, content: '[font=Arial]范围 20m[sup]2[/sup][/font]' }],
+          __ROWS: 2, __R__ROWS_PAGE: 20,
+        } };
+      } else if (failJump && currentPage === 3) result = { error: ['模拟跳页失败'] };
       else if (query.has('authorid')) {
         if (failAuthor) result = { error: ['楼主内容暂不可用'] };
         else result = { data: { __T: { subject: heading, authorid: 42, replies: 100 }, __U: { 42: { username: '楼主' } }, __R: currentPage === 1 ? [post(0, true), post(40, true)] : [post(99, true)], __ROWS: 3, __R__ROWS_PAGE: 2 } };
@@ -346,6 +359,42 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     assert.equal(await page.getByRole('button', { name: '短消息' }).getAttribute('aria-pressed'), 'true');
     console.log('Inbox and linked reply passed');
+
+    await page.route('https://img.nga.cn/attachments/demo.png', route => route.fulfill({
+      path: 'android/app/src/main/res/mipmap-xxxhdpi/n_reader_logo.png', contentType: 'image/png',
+    }));
+    for (const width of [320, 430]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: width === 430 ? 'dark' : 'light' });
+      await page.goto(base + '/thread/777');
+      const root = page.locator('#post-0');
+      await root.getByRole('button', { name: '详细步骤' }).click();
+      assert.equal(await root.locator('th').count(), 6);
+      assert.equal(await root.locator('li').count(), 2);
+      assert.match(await root.locator('blockquote').innerText(), /@团长/);
+      assert.equal(await page.locator('#post-1 sup').innerText(), '2');
+      assert.doesNotMatch(await root.innerText(), /\[\/?(?:td|tr|table|img|h|quote|pid|tid|uid|list|collapse)/i);
+      assert.ok(await root.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= window.innerWidth));
+      if (width === 320) assert.ok(await root.locator('table').evaluate(table => {
+        const scroller = table.parentElement;
+        scroller.scrollLeft = 60;
+        const moved = scroller.scrollLeft > 0;
+        scroller.scrollLeft = 0;
+        return moved;
+      }), 'wide tables scroll independently');
+      const preview = root.getByRole('button', { name: '查看大图' });
+      await preview.locator('img').evaluate(img => img.decode());
+      await page.screenshot({ path: screenshotDir + '/markup-' + width + '.png' });
+      await preview.click();
+      const viewer = page.getByRole('dialog');
+      await viewer.getByTitle('放大', { exact: true }).click();
+      await viewer.getByText('175%').waitFor();
+      await viewer.getByTitle('关闭', { exact: true }).click();
+      await viewer.waitFor({ state: 'hidden' });
+      await root.getByRole('link', { name: '查看原帖' }).click();
+      await page.waitForURL('**/thread/100');
+    }
+    console.log('Mixed post formatting, table overflow, zoom and linked thread passed');
 
     for (const width of [320, 430, 1280]) {
       await page.emulateMedia({ colorScheme: width === 430 ? 'dark' : 'light' });

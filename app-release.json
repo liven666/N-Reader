@@ -1,8 +1,8 @@
 {
   "name": "N-Reader",
-  "version": "1.0.24",
-  "build": 25,
-  "releasedAt": "2026-12-21",
-  "releaseSummary": "外观可选浅色（NGA 黄）、深色或跟随系统。界面语言可选简体中文、英文或跟随系统。切换时保留当前页面和输入内容。",
-  "releaseSummaryEn": "Choose light (NGA yellow) or dark mode and switch between English and Simplified Chinese. Both settings can follow your device independently. Switching keeps your current page and input."
+  "version": "1.0.25",
+  "build": 26,
+  "releasedAt": "2026-12-31",
+  "releaseSummary": "修复帖子和回复中直接显示格式标签的问题。支持横向滚动宽表格，改进标题、引用、折叠和图片排版，保留代码示例原文。",
+  "releaseSummaryEn": "Fixed visible formatting tags in posts and replies. Wide tables now scroll horizontally. Headings, quotes, collapsible sections and images render more reliably, while code samples stay intact."
 }

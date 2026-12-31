@@ -96,3 +96,94 @@ test('code examples keep their literal BBCode and standalone list markers remain
   assert.doesNotMatch(code, /<strong|<a\b/);
   assert.ok(render('[*]Loose item').includes('\u2022 '));
 });
+
+test('NGA guide headings, named fonts, color and mixed case keep their formatting', () => {
+  const html = render('[攻略][h][color=royalblue][B]开场[/b][/color][/h][font Courier New][size = 125%]H[sub]2[/sub]O [sup]2[/sup][/SIZE][/font][h][/h]');
+  assert.ok(html.includes('[攻略]'));
+  assert.match(html, /<h[2-5]\b.*color:royalblue.*<strong[^>]*>开场<\/strong>/);
+  assert.match(html, /font-family:Courier New/);
+  assert.match(html, /font-size:125%/);
+  assert.match(html, /H<sub>2<\/sub>O <sup>2<\/sup>/);
+  assert.match(html, /<hr\b/);
+  assert.doesNotMatch(html, /\[\/?(?:color|font|size|sub|sup|h|b)\b/i);
+});
+
+test('desktop tables preserve header, spans, implicit cell ends, and nested formatting', () => {
+  const html = render('[table][tr th][td20]阶段[/td][td colspan=2]技能[/td][/tr]<br/>[tr][td rowspan2]转场[td][b]读条[/b][td]打断[tr][td colspan2][list][*]集合[*]分散[/list][/table]下一段');
+  assert.equal(html.match(/<tr\b/g)?.length, 3);
+  assert.equal(html.match(/<th\b/g)?.length, 2);
+  assert.equal(html.match(/<td\b/g)?.length, 4);
+  assert.match(html, /rowspan="2"/i);
+  assert.equal(html.match(/colspan="2"/gi)?.length, 2);
+  assert.match(html, /<strong[^>]*>读条<\/strong>/);
+  assert.equal(html.match(/<li\b/g)?.length, 2);
+  assert.match(html, /<\/table>.*下一段/);
+  assert.doesNotMatch(html, /\[\/?(?:table|tr|td|list)/i);
+});
+
+test('NGA compact links and reply headers show human labels rather than protocol text', () => {
+  const html = render('[quote][tid=123]Topic[/tid] [b]Post by [uid=42]作者[/uid] (2026-10-20 11:00):[/b] 原文[/quote][b]Reply to [pid=800,123,2]Reply[/pid] Post by [uid=7]玩家[/uid] (今天):[/b] [tid=123]原帖[/tid][pid=800,123,2]楼层[/pid][fid=-7]版面[/fid][stid=999]合集[/stid]');
+  assert.match(html, /@作者/);
+  assert.match(html, /@玩家/);
+  assert.match(html, /read\.php\?tid=123"/);
+  assert.match(html, /read\.php\?tid=123&amp;pid=800&amp;page=2"/);
+  assert.match(html, /thread\.php\?fid=-7"/);
+  assert.match(html, /thread\.php\?stid=999"/);
+  assert.doesNotMatch(html, /Topic|Reply to|Post by|\[\/?(?:pid|fid|stid|tid)/i);
+});
+
+test('numbered images, albums, short smiles, media and attachments remain usable', () => {
+  const html = render('[urlreplace][url]https://img.nga.cn/attachments[/url][/urlreplace][album=截图][img50].1/mon_202612/a.png[/img][/album][s:1][s::2][attach]./mon_202612/readme.zip[/attach][media=video]https://example.com/movie.mp4[/media]');
+  assert.match(html, /src="https:\/\/img\.nga\.cn\/attachments\/mon_202612\/a\.png"/);
+  assert.match(html, /width:50%/);
+  assert.match(html, /smile\/smile\.gif/);
+  assert.match(html, /smile\/mrgreen\.gif/);
+  assert.match(html, /href="https:\/\/img\.nga\.cn\/attachments\/mon_202612\/readme.zip"/);
+  assert.match(html, /href="https:\/\/example\.com\/movie\.mp4"/);
+  assert.doesNotMatch(html, /\[\/?(?:img|attach|urlreplace|album|media)/i);
+});
+
+test('encoded markup and NGA layout wrappers render while code samples are untouched', () => {
+  const html = render('&amp;#91;b&amp;#93;说明&#x5b;/b&#x5d;[style font 1.2 #aa3311][span aligntable][align right]右侧[/align][/span][/style][code=js][img50]demo[/img][td20]例子[/td][pid=8]Reply[/pid] Post by [uid=9]用户[/uid] (今天):[/code]');
+  assert.match(html, /<strong[^>]*>说明<\/strong>/);
+  assert.match(html, /text-align:right/);
+  assert.match(html, /color:#aa3311/);
+  assert.match(html, /<pre[^>]*>\[img50\]demo\[\/img\]\[td20\]例子\[\/td\]\[pid=8\]Reply\[\/pid\] Post by \[uid=9\]用户\[\/uid\] \(今天\):<\/pre>/);
+  assert.doesNotMatch(html, /<img|\[\/?(?:style|span|align)\b/);
+});
+
+test('unsafe styles, media and links cannot inject HTML, and bracketed prose stays intact', () => {
+  const html = render('[讨论]A[技能][font=x;color:red]字体[/font][style background url(https://example.org/x)]文字[/style][iframe]javascript:alert(1)[/iframe][color=bgred]标记[/color][tid=abc]附注[/tid]');
+  assert.match(html, /\[讨论\]A\[技能\]/);
+  assert.match(html, /background-color:red/);
+  assert.ok(html.includes('文字') && html.includes('附注'));
+  assert.doesNotMatch(html, /<iframe|href=|font-family:x|url\(|<script/);
+});
+
+test('a trailing code sample cannot close earlier cells or change surrounding prose', () => {
+  const html = render('[table]\n[tr]\n[td]\n数据\n[/td]\n[/tr]\n[/table][code][td]例子[/td][/code][class=healer] [@玩家]');
+  assert.match(html, /<table\b.*<td\b.*数据.*<\/td>.*<\/table>/);
+  assert.doesNotMatch(html, /<br/);
+  assert.match(html, /<pre[^>]*>\[td\]例子\[\/td\]<\/pre>/);
+  assert.ok(html.includes('[class=healer]') && html.includes('@玩家'));
+});
+
+test('block boundaries consume one break, keeping intentional blank lines and text in brackets', () => {
+  const html = render('[h]开场[/h]<br/>[quote]\n[I am a player] [S rank] [i]备注[/i]\n[/quote]\n\n[b]结束[/b]');
+  assert.match(html, /\[I am a player\] \[S rank\] <em[^>]*>备注<\/em>/);
+  assert.match(html, /<\/h3><blockquote[^>]*><p /);
+  assert.equal(html.match(/<br/g)?.length, 1);
+});
+
+test('broken formatting cannot close a quote early or expose duplicate opening markers', () => {
+  const html = render('[quote][size=120%]说明[/color][size=110%]第二行[/size]后文[/quote]正文[/b]');
+  assert.match(html, /<blockquote\b.*说明.*110%.*第二行.*后文.*<\/blockquote>.*正文/);
+  assert.doesNotMatch(html, /\[\/?(?:size|b|color|quote)\b/i);
+});
+
+test('bracketed collapse titles and linked thumbnails keep both the image and the destination', () => {
+  const html = render('[collapse=[术士] 循环]说明[/collapse][url=https://bbs.nga.cn/read.php?tid=100][img50]./demo.png[/img][/url]');
+  assert.match(html, /<button[^>]*>.*\[术士\] 循环/);
+  assert.equal(html.match(/<a /g)?.length, 1);
+  assert.match(html, /href="https:\/\/bbs.nga.cn\/read.php\?tid=100".*<img .*src="https:\/\/img.nga.cn\/attachments\/demo.png"/);
+});
